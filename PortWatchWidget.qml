@@ -16,6 +16,7 @@ PluginComponent {
 
     readonly property string githubDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/tracker.json"
     readonly property string communityDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/community.json"
+    readonly property string pinnedDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/pinned.json"
     readonly property string labApiUrl: "https://portwatch-vi.xyz/api/lab/builds"
     readonly property string githubRepoUrl: "https://github.com/4lwayz/portwatch-vi"
     readonly property string labPageUrl: "https://portwatch-vi.xyz/lab/"
@@ -33,7 +34,7 @@ PluginComponent {
     }
 
     readonly property string instanceId: Math.random().toString(36).substring(2)
-    property var _fetchSerials: ({ tracker: 0, community: 0, labApi: 0 })
+    property var _fetchSerials: ({ tracker: 0, community: 0, labApi: 0, pinned: 0 })
     property bool _inFlightTracker: false
     property bool _inFlightCommunity: false
     property int _relativeTick: 0
@@ -54,6 +55,12 @@ PluginComponent {
     PluginGlobalVar {
         id: globalLabApiData
         varName: "labApiData"
+        defaultValue: null
+    }
+
+    PluginGlobalVar {
+        id: globalPinnedData
+        varName: "pinnedData"
         defaultValue: null
     }
 
@@ -162,7 +169,8 @@ PluginComponent {
                 gpuFilter: globalTrackerGpu.value || "",
                 trackerSort: globalTrackerSort.value || "score",
                 labRtMode: globalLabRtMode.value || "",
-                labSort: globalLabSort.value || "score"
+                labSort: globalLabSort.value || "score",
+                pinned: globalPinnedData.value
             },
             Date.now()
         );
@@ -380,6 +388,32 @@ PluginComponent {
         );
     }
 
+    function compactPinnedCache(parsed) {
+        return {
+            show: parsed.show !== false,
+            name: typeof parsed.name === "string" ? parsed.name.trim().slice(0, Model.PINNED_NAME_MAX) : "",
+            text: Model.pinnedTextOf(parsed.text),
+            updated: typeof parsed.updated === "string" ? parsed.updated : ""
+        };
+    }
+
+    function fetchPinnedData() {
+        fetchJson(
+            "pinned",
+            "portwatchVi.fetchPinned." + root.instanceId,
+            pinnedDataUrl,
+            parsed => !!parsed && typeof parsed === "object" && !Model.isList(parsed),
+            parsed => {
+                const compact = compactPinnedCache(parsed);
+                globalPinnedData.set(compact);
+                if (pluginService)
+                    pluginService.savePluginState("portwatchVi", "cachedPinned", compact);
+            },
+            null,
+            null
+        );
+    }
+
     function fetchAllData(force, includeLabApi) {
         if (!force && globalLastFetchedAt.value > 0 && (Date.now() - globalLastFetchedAt.value) < 60000) {
             if (includeLabApi)
@@ -387,6 +421,7 @@ PluginComponent {
             return;
         }
         fetchTrackerData(force);
+        fetchPinnedData();
         fetchCommunityData(force);
         if (force || includeLabApi || _popoutVisible)
             fetchLabApiData(force);
@@ -418,6 +453,11 @@ PluginComponent {
                 if (cachedCommunity && cachedCommunity.builds && typeof cachedCommunity.builds === "object")
                     globalCommunityData.set(cachedCommunity);
             }
+            if (globalPinnedData.value === null) {
+                const cachedPinned = pluginService.loadPluginState("portwatchVi", "cachedPinned", null);
+                if (cachedPinned && typeof cachedPinned === "object" && !Model.isList(cachedPinned))
+                    globalPinnedData.set(cachedPinned);
+            }
             if (globalLabApiData.value === null) {
                 const cachedApi = pluginService.loadPluginState("portwatchVi", "cachedLabApi", null);
                 if (cachedApi && (Model.isList(cachedApi) || Model.isList(cachedApi.builds)))
@@ -431,6 +471,7 @@ PluginComponent {
         Proc.release("portwatchVi.fetch." + root.instanceId);
         Proc.release("portwatchVi.fetchCommunity." + root.instanceId);
         Proc.release("portwatchVi.fetchLabApi." + root.instanceId);
+        Proc.release("portwatchVi.fetchPinned." + root.instanceId);
         if (_inFlightTracker) {
             _inFlightTracker = false;
             globalFetchingTracker.set(false);

@@ -19,6 +19,8 @@ Item {
     readonly property var newsItems: activityObj ? listOf(activityObj.news) : []
     readonly property var changeItems: activityObj ? listOf(activityObj.changes) : []
     readonly property bool hasFeed: newsItems.length + changeItems.length > 0
+    readonly property bool trackerValid: !!activityObj && activityObj.valid !== false
+    readonly property var pinnedObj: activityObj && activityObj.pinned && typeof activityObj.pinned === "object" ? activityObj.pinned : null
 
     implicitHeight: activityFlick.height
 
@@ -604,7 +606,107 @@ Item {
             spacing: Theme.spacingS
 
             StyledRect {
-                visible: !root.activityObj || root.activityObj.valid === false
+                visible: root.pinnedObj !== null
+                width: parent.width
+                height: pinnedCol.implicitHeight + Theme.spacingM * 2
+                radius: Theme.cornerRadiusM
+                color: Theme.cardSurface
+                border.width: Theme.outlineWidth
+                border.color: Theme.withAlpha(Theme.primary, 0.35)
+
+                Column {
+                    id: pinnedCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.spacingM
+                    spacing: Theme.spacingS
+
+                    Row {
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        StyledRect {
+                            id: pinnedAvatar
+                            width: Theme.iconSizeLarge
+                            height: width
+                            radius: Theme.fullRadius(width, height)
+                            color: Theme.primaryContainer
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            StyledText {
+                                anchors.centerIn: parent
+                                text: root.pinnedObj ? root.textOf(root.pinnedObj.initial) : ""
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.onPrimaryContainer
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                        }
+
+                        Column {
+                            width: parent.width - pinnedAvatar.width - Theme.spacingS
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            StyledText {
+                                width: parent.width
+                                text: root.pinnedObj ? root.textOf(root.pinnedObj.name) : ""
+                                font.pixelSize: Theme.fontSizeMedium
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.onSurface
+                                wrapMode: Text.NoWrap
+                                elide: Text.ElideRight
+                            }
+
+                            Row {
+                                width: parent.width
+                                spacing: Theme.spacingXS
+
+                                DIcon {
+                                    id: pinnedIcon
+                                    name: "push_pin"
+                                    size: Theme.iconSizeSmall
+                                    color: Theme.primary
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                StyledText {
+                                    width: parent.width - pinnedIcon.width - Theme.spacingXS
+                                    text: {
+                                        const ago = root.pinnedObj ? root.textOf(root.pinnedObj.updatedAgo) : "";
+                                        return ago.length > 0 ? ("Pinned · " + ago) : "Pinned";
+                                    }
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.onSurfaceVariant
+                                    wrapMode: Text.NoWrap
+                                    elide: Text.ElideRight
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                        }
+                    }
+
+                    StyledText {
+                        id: pinnedMessage
+                        width: parent.width
+                        text: root.pinnedObj ? root.textOf(root.pinnedObj.richText) : ""
+                        textFormat: Text.StyledText
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.onSurface
+                        linkColor: Theme.primary
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                        onLinkActivated: link => root.requestUrl(link)
+
+                        HoverHandler {
+                            cursorShape: pinnedMessage.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        }
+                    }
+                }
+            }
+
+            StyledRect {
+                visible: !root.trackerValid
                 width: parent.width
                 height: Theme.menuItemHeight * 2
                 radius: Theme.cornerRadiusM
@@ -653,7 +755,7 @@ Item {
 
                     StyledText {
                         width: parent.width
-                        text: (root.teamBars.length === 0 ? "Team progress bars are not shown on the PortWatch homepage right now. " : "")
+                        text: (root.trackerValid && root.teamBars.length === 0 ? "Team progress bars are not shown on the PortWatch homepage right now. " : "")
                             + "These builds have no public repository and are scored by PortWatch Lab testers."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.onSurfaceVariant
@@ -669,7 +771,7 @@ Item {
             }
 
             StyledRect {
-                visible: !!root.activityObj && root.teamBars.length === 0 && root.teamBuilds.length === 0
+                visible: root.trackerValid && root.teamBars.length === 0 && root.teamBuilds.length === 0
                 width: parent.width
                 height: noTeamLbl.implicitHeight + Theme.spacingS * 2
                 radius: Theme.cornerRadiusM

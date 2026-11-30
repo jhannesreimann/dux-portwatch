@@ -811,4 +811,377 @@ const labTracker = {
     assert.equal(Model.safeNewsUrl("file:///etc/passwd"), "");
 }
 
+// 18. Needs-testers bonus, provisional floor, API-only testing builds, RT filter and per-mode bonus
+{
+    const playable = { loads: 1, boots: 1, menu: 1, world: 1, playable: 1 };
+    const needCommunity = {
+        updated: "2026-11-30T19:50:00Z",
+        totals: { testers: 120, reports: 140 },
+        builds: {
+            ranked: {
+                name: "Ranked", repo: "Org/ranked", status: "testing", testers: 60, rt: "off", gta: playable,
+                lab: { score: 50, reached: "playable", tracks: {}, playable: true },
+                modes: {
+                    on: { score: 40, testers: 10, lab: { score: 40, reached: "playable", tracks: {}, playable: true }, gta: playable },
+                    off: { score: 50, testers: 50 }
+                }
+            },
+            both: {
+                name: "Both", repo: "Org/both", status: "testing", testers: 40, rt: "on", gta: playable,
+                lab: { score: 35, reached: "playable", tracks: {}, playable: true },
+                modes: {
+                    on: { score: 35, testers: 30 },
+                    off: { score: 33, testers: 26, lab: { score: 33, reached: "playable", tracks: {}, playable: true }, gta: playable }
+                }
+            },
+            five: { name: "Five", repo: "Org/five", status: "testing", testers: 5, rt: "off", gta: { loads: 1 }, lab: { score: 12, reached: "loads", tracks: {}, playable: false } },
+            four: { name: "Four", repo: "Org/four", status: "testing", testers: 4, rt: "on", gta: { loads: 1, boots: 1 }, lab: { score: 20, reached: "boots", tracks: {}, playable: false } },
+            oldheld: { name: "Old", repo: "Org/old", status: "held", testers: 3 }
+        }
+    };
+    const needApi = {
+        endorsementsNeeded: 5,
+        builds: [
+            { id: "ranked", name: "Ranked", repo: "Org/ranked", status: "testing", testers: 70 },
+            { id: "quiet", name: "Quiet", repo: null, source: null, status: "testing", testers: 0 },
+            { id: "newbie", name: "Newbie", repo: "Org/newbie", status: "testing", testers: 3, testing_at: 1796053486105 },
+            { id: "oldheld", name: "Old", repo: "Org/old", status: "testing", testers: 9 },
+            { id: "pending", name: "Pending", repo: "Org/pending", status: "nominated", endorsements: 2, testers: 0 }
+        ]
+    };
+    const find = (lab, id) => lab.rankedItems.concat(lab.waitingItems).find((i) => i.id === id) || null;
+    const tipBest = "A report here earns 15 points instead of 10 until the build has 25 testers in that RT mode, and 10 more with a 4K screenshot.";
+    const tipOn = "A report with RT on earns 15 points instead of 10 until the build has 25 testers with RT on, and 10 more with a 4K screenshot.";
+
+    eq(plain(Model.LAB_POINTS), { report: 10, screenshot: 10, log: 25, needsTesters: 5, accurate: 10 });
+    assert.equal(Model.LAB_PROVISIONAL_MIN_TESTERS, 5);
+    const rb = needCommunity.builds.ranked;
+    assert.equal(Model.labModeTesters(rb, "on"), 10);
+    assert.equal(Model.labModeTesters(rb, "off"), 50);
+    assert.equal(Model.labModeTesters(rb, ""), 50);
+    assert.equal(Model.labModeTesters({ rt: "on", testers: 30 }, "on"), 30);
+    assert.equal(Model.labModeTesters({ rt: "on", testers: 30 }, "off"), 0);
+    assert.equal(Model.labModeTesters(undefined, "on"), 0);
+    assert.equal(Model.labNeedsTesters(rb, "on"), true);
+    assert.equal(Model.labNeedsTesters(rb, "off"), false);
+    assert.equal(Model.labNeedsTesters(rb, ""), false);
+    assert.equal(Model.labNeedsTesters(null, "off"), true);
+
+    const best = Model.buildLabModel(needCommunity, needApi, null, {}, NOW);
+    assert.equal(best.bonusPoints, 15);
+    assert.equal(best.bonusExtraPoints, 5);
+    assert.equal(best.bonusText, "+15 points");
+    assert.equal(best.points.needsTesters, 5);
+    assert.equal(best.provisionalMinTesters, 5);
+    assert.equal(best.bonusTip, tipBest);
+    assert.equal(best.waitingNote, "not on the bar yet");
+    assert.equal(best.waitingSub, "A build joins the bar and the ranking once 25 people have tested it in the same mode, with RT on or off. Until then, a report on it earns 5 bonus points.");
+
+    eq(best.rankedItems.map((i) => i.id), ["ranked", "both"]);
+    eq(best.waitingItems.map((i) => i.id + ":" + i.testers), ["five:5", "four:4", "newbie:0", "quiet:0"]);
+    eq(best.nominatedItems.map((i) => i.id), ["pending"]);
+    assert.equal(find(best, "pending"), null);
+    assert.equal(find(best, "oldheld"), null);
+
+    const ranked = best.rankedItems[0];
+    assert.equal(ranked.needsTesters, false);
+    assert.equal(ranked.bonusPoints, 0);
+    assert.equal(ranked.bonusText, "");
+    assert.equal(ranked.bonusTip, "");
+    assert.equal(ranked.needsTestersText, "");
+    eq(ranked.modes.map((m) => [m.mode, m.testers, m.needsTesters, m.bonusText]), [["on", 10, true, "+15 points"], ["off", 50, false, ""]]);
+    eq(best.rankedItems[1].modes.map((m) => m.needsTesters), [false, false]);
+
+    const five = find(best, "five");
+    assert.equal(five.needsTesters, true);
+    assert.equal(five.bonusPoints, 15);
+    assert.equal(five.bonusText, "+15 points");
+    assert.equal(five.bonusTip, tipBest);
+    assert.equal(five.needsTestersText, "Needs testers: 5 of 25 in one RT mode before it goes on the bar. Until then a report earns 15 points instead of 10.");
+    assert.equal(five.provisionalScore, 12);
+    assert.equal(five.provisionalScoreText, "12%");
+    assert.equal(five.provisionalNote, "provisional · 5/25");
+    assert.equal(five.apiOnly, false);
+    assert.equal(five.statusText, "");
+    eq(five.modes.map((m) => m.needsTesters), [true, true]);
+
+    const four = find(best, "four");
+    assert.equal(four.testers, 4);
+    assert.equal(four.provisionalScore, null);
+    assert.equal(four.provisionalScoreText, "");
+    assert.equal(four.provisionalNote, "");
+    assert.equal(four.provisionalMinTesters, 5);
+    assert.equal(four.hasScore, false);
+    assert.equal(four.bonusText, "+15 points");
+
+    const newbie = find(best, "newbie");
+    assert.equal(newbie.apiOnly, true);
+    assert.equal(newbie.name, "Newbie");
+    assert.equal(newbie.testers, 0);
+    assert.equal(newbie.totalTesters, 0);
+    assert.equal(newbie.liveTesters, 3);
+    assert.equal(newbie.statusText, "Not scored yet");
+    assert.equal(newbie.liveTestersText, "3 testers so far · scored hourly");
+    assert.equal(newbie.testersText, "0 of 25 testers");
+    assert.equal(newbie.qualified, false);
+    assert.equal(newbie.hasScore, false);
+    assert.equal(newbie.scoreText, "—");
+    assert.equal(newbie.provisionalScore, null);
+    assert.equal(newbie.provisionalScoreText, "");
+    assert.equal(newbie.needsTesters, true);
+    assert.equal(newbie.bonusPoints, 15);
+    assert.equal(newbie.bonusTip, tipBest);
+    assert.equal(newbie.rt, "");
+    assert.equal(newbie.openUrl, "https://github.com/Org/newbie");
+    assert.equal(newbie.reportUrl, "https://portwatch-vi.xyz/lab/#report/newbie");
+    assert.equal(newbie.testingAtMs, 1796053486105);
+    assert.ok(newbie.tracks.every((t) => t.locked && t.valueText === "—"));
+    eq(plain(newbie.features), []);
+    eq(plain(newbie.vendorChips), []);
+    eq(newbie.modes.map((m) => [m.testers, m.hasData, m.needsTesters, m.bonusText]), [[0, false, true, "+15 points"], [0, false, true, "+15 points"]]);
+
+    const quiet = find(best, "quiet");
+    assert.equal(quiet.isPrivate, true);
+    assert.equal(quiet.isTeamBuild, true);
+    assert.equal(quiet.liveTestersText, "No testers yet · scored hourly");
+    eq(best.teamBuildItems.map((i) => i.id), []);
+    eq(Object.keys(best.byEffortId), []);
+
+    const on = Model.buildLabModel(needCommunity, needApi, null, { rtMode: "on" }, NOW);
+    assert.equal(on.bonusTip, tipOn);
+    assert.equal(on.waitingNote, "not ranked with RT on yet");
+    assert.equal(on.waitingSub, "A build ranks with RT on once 25 people have tested it with RT on. Until then, a report with RT on earns 5 bonus points.");
+    eq(on.rankedItems.map((i) => i.id + ":" + i.testers + ":" + i.bonusText), ["both:30:"]);
+    eq(on.waitingItems.map((i) => i.id + ":" + i.testers), ["ranked:10", "four:4", "five:0", "newbie:0", "quiet:0"]);
+    const rankedOn = on.waitingItems[0];
+    assert.equal(rankedOn.rt, "on");
+    assert.equal(rankedOn.provisionalScoreText, "40%");
+    assert.equal(rankedOn.provisionalNote, "provisional · 10/25");
+    assert.equal(rankedOn.needsTesters, true);
+    assert.equal(rankedOn.bonusText, "+15 points");
+    assert.equal(rankedOn.bonusTip, tipOn);
+    assert.equal(rankedOn.needsTestersText, "Needs testers: 10 of 25 with RT on before it ranks in that mode. Until then a report earns 15 points instead of 10.");
+    eq(rankedOn.modes.map((m) => m.needsTesters), [true, false]);
+    assert.equal(on.waitingItems[1].provisionalScoreText, "");
+    const newbieOn = find(on, "newbie");
+    assert.equal(newbieOn.rt, "on");
+    assert.equal(newbieOn.rtLabel, "RT on");
+    assert.equal(newbieOn.bonusTip, tipOn);
+    assert.equal(on.headline.leader.id, "ranked");
+
+    const dash = Model.buildDashboardModel(null, needCommunity, needApi, { labRtMode: "on" }, NOW);
+    assert.equal(dash.barLeader.id, "ranked");
+    assert.ok(dash.lab.waitingItems.some((i) => i.id === "newbie" && i.apiOnly && i.bonusPoints === 15));
+
+    const noApiNeed = Model.buildLabModel(needCommunity, null, null, {}, NOW);
+    eq(noApiNeed.waitingItems.map((i) => i.id), ["five", "four"]);
+    const invalid = Model.buildLabModel(null, needApi, null, {}, NOW);
+    assert.equal(invalid.valid, false);
+    assert.equal(invalid.waitingItems.length, 0);
+    assert.equal(invalid.bonusText, "+15 points");
+
+    const tipOff = "A report with RT off earns 15 points instead of 10 until the build has 25 testers with RT off, and 10 more with a 4K screenshot.";
+    const offPlain = Model.buildLabModel(needCommunity, needApi, null, { rtMode: "off" }, NOW);
+    eq(offPlain.rankedItems.map((i) => i.id + ":" + i.testers), ["ranked:50", "both:26"]);
+    eq(offPlain.waitingItems.map((i) => i.id + ":" + i.testers), ["five:5", "four:0", "newbie:0", "quiet:0"]);
+
+    const offCommunity = Object.assign({}, needCommunity, {
+        builds: Object.assign({}, needCommunity.builds, {
+            both: Object.assign({}, needCommunity.builds.both, {
+                modes: {
+                    on: { score: 35, testers: 30 },
+                    off: { score: 33, testers: 20, lab: { score: 33, reached: "playable", tracks: {}, playable: true }, gta: playable }
+                }
+            })
+        })
+    });
+    const bestOn = Model.buildLabModel(offCommunity, needApi, null, {}, NOW);
+    const bothBest = find(bestOn, "both");
+    assert.equal(bothBest.qualified, true);
+    assert.equal(bothBest.rt, "on");
+    assert.equal(bothBest.bonusText, "");
+    eq(bothBest.modes.map((m) => [m.mode, m.testers, m.needsTesters, m.bonusText]), [["on", 30, false, ""], ["off", 20, true, "+15 points"]]);
+
+    const off = Model.buildLabModel(offCommunity, needApi, null, { rtMode: "off" }, NOW);
+    assert.equal(off.rtMode, "off");
+    assert.equal(off.bonusTip, tipOff);
+    assert.equal(off.waitingNote, "not ranked with RT off yet");
+    assert.equal(off.waitingSub, "A build ranks with RT off once 25 people have tested it with RT off. Until then, a report with RT off earns 5 bonus points.");
+    eq(off.rankedItems.map((i) => i.id + ":" + i.testers + ":" + i.bonusText), ["ranked:50:"]);
+    eq(off.waitingItems.map((i) => i.id + ":" + i.testers), ["both:20", "five:5", "four:0", "newbie:0", "quiet:0"]);
+    const bothOff = off.waitingItems[0];
+    assert.equal(bothOff.qualified, false);
+    assert.equal(bothOff.rt, "off");
+    assert.equal(bothOff.rtLabel, "RT off");
+    assert.equal(bothOff.provisionalScoreText, "33%");
+    assert.equal(bothOff.provisionalNote, "provisional · 20/25");
+    assert.equal(bothOff.needsTesters, true);
+    assert.equal(bothOff.bonusPoints, 15);
+    assert.equal(bothOff.bonusText, "+15 points");
+    assert.equal(bothOff.bonusTip, tipOff);
+    assert.equal(bothOff.needsTestersText, "Needs testers: 20 of 25 with RT off before it ranks in that mode. Until then a report earns 15 points instead of 10.");
+    eq(bothOff.modes.map((m) => m.needsTesters), [false, true]);
+    assert.ok(off.waitingItems.every((i) => i.bonusTip === tipOff && i.rt === "off"));
+    assert.equal(find(off, "newbie").rtLabel, "RT off");
+    assert.equal(off.headline.leader.id, "ranked");
+
+    const sortCommunity = {
+        builds: Object.assign({}, needCommunity.builds, {
+            both: Object.assign({}, needCommunity.builds.both, {
+                gta: Object.assign({}, playable, { fps: 12 }),
+                modes: Object.assign({}, needCommunity.builds.both.modes, { on: { score: 35, testers: 80 } })
+            })
+        })
+    };
+    const waitingOrder = (lab) => lab.waitingItems.map((i) => i.id + ":" + i.testers + ":" + i.rt);
+    const rankOrder = (lab) => lab.rankedItems.map((i) => i.id + "#" + i.rank);
+    for (const rt of ["", "on", "off"]) {
+        const byScore = Model.buildLabModel(sortCommunity, needApi, null, { rtMode: rt, sort: "score" }, NOW);
+        for (const so of ["testers", "fps"]) {
+            const sorted = Model.buildLabModel(sortCommunity, needApi, null, { rtMode: rt, sort: so }, NOW);
+            assert.equal(sorted.sort, so);
+            eq(waitingOrder(sorted), waitingOrder(byScore));
+            eq(sorted.rankedItems.map((i) => i.id).sort(), byScore.rankedItems.map((i) => i.id).sort());
+        }
+    }
+    const byScoreBest = Model.buildLabModel(sortCommunity, needApi, null, { sort: "score" }, NOW);
+    eq(rankOrder(byScoreBest), ["ranked#1", "both#2"]);
+    eq(byScoreBest.waitingItems.map((i) => i.id), ["five", "four", "newbie", "quiet"]);
+    eq(rankOrder(Model.buildLabModel(sortCommunity, needApi, null, { sort: "testers" }, NOW)), ["both#2", "ranked#1"]);
+    eq(rankOrder(Model.buildLabModel(sortCommunity, needApi, null, { sort: "fps" }, NOW)), ["both#2", "ranked#1"]);
+
+    assert.ok(!/http:\/\//.test(JSON.stringify(plain(best)) + JSON.stringify(plain(on)) + JSON.stringify(plain(off))));
+}
+
+// 19. Pinned owner message: parsing, StyledText escaping, links, caps, and dashboard wiring
+{
+    const live = {
+        show: true,
+        name: "4lwayz",
+        avatar: "assets/img/4lwayz-2.jpg",
+        text: "The progress updates continuously every hour based on new tests. The new leader [Eikkapine's AMD Victory Build] seems promising due to very low memory usage, check it out!",
+        updated: "2026-11-30T17:04:03Z"
+    };
+    const p = Model.parsePinned(live, NOW);
+    assert.equal(p.name, "4lwayz");
+    assert.equal(p.initial, "4");
+    assert.equal(p.text, live.text);
+    assert.equal(p.plainText, live.text);
+    assert.equal(p.richText, live.text);
+    assert.equal(p.updatedIso, "2026-11-30T17:04:03Z");
+    assert.equal(p.updatedAgo, "2h ago");
+    assert.equal(p.avatar, undefined);
+    assert.equal(Model.parsePinned({ name: "mod", text: "hi" }, NOW).initial, "M");
+
+    assert.equal(Model.parsePinned(null, NOW), null);
+    assert.equal(Model.parsePinned([], NOW), null);
+    assert.equal(Model.parsePinned(Object.assign({}, live, { show: false }), NOW), null);
+    assert.equal(Model.parsePinned({ show: true, text: "" }, NOW), null);
+    assert.equal(Model.parsePinned({ show: true, text: "   \n\t " }, NOW), null);
+    assert.equal(Model.parsePinned({ show: true, gif: "assets/img/pinned/x.gif" }, NOW), null);
+
+    const dflt = Model.parsePinned({ text: "  hello  ", updated: "not a date" }, NOW);
+    assert.equal(dflt.name, "4lwayz");
+    assert.equal(dflt.text, "hello");
+    assert.equal(dflt.updatedIso, "");
+    assert.equal(dflt.updatedAgo, "");
+    assert.equal(Model.parsePinned({ name: "x".repeat(60), text: "a" }, NOW).name.length, 40);
+
+    const rich = Model.parsePinned({
+        text: "<img src=x onerror=y> Tom & Jerry **big news**\nline two https://portwatch-vi.xyz/lab/. http://evil.example/x javascript:alert(1)"
+    }, NOW);
+    assert.equal(rich.richText,
+        "&lt;img src=x onerror=y&gt; Tom &amp; Jerry <b>big news</b><br>line two "
+        + "<a href=\"https://portwatch-vi.xyz/lab/\">portwatch-vi.xyz/lab</a>. (link) javascript:alert(1)");
+    assert.equal(rich.plainText,
+        "<img src=x onerror=y> Tom & Jerry big news\nline two https://portwatch-vi.xyz/lab/. (link) javascript:alert(1)");
+    assert.ok(!/<img|&#/.test(rich.richText));
+    assert.equal((rich.richText.match(/<a /g) || []).length, 1);
+    assert.ok(!/href="(http:|javascript:)/.test(rich.richText));
+
+    const q = Model.parsePinned({ text: "see https://portwatch-vi.xyz/lab/?b=1&c=<2>" }, NOW);
+    assert.equal(q.richText, "see <a href=\"https://portwatch-vi.xyz/lab/?b=1&c=\">portwatch-vi.xyz/lab/?b=1&amp;c=</a>&lt;2&gt;");
+
+    const richOf = (t) => Model.parsePinned({ text: t }, NOW).richText;
+    assert.equal(richOf("https://portwatch-vi.xyz"), "<a href=\"https://portwatch-vi.xyz\">portwatch-vi.xyz</a>");
+    assert.equal(richOf("go https://www.portwatch-vi.xyz/lab/!"), "go <a href=\"https://www.portwatch-vi.xyz/lab/\">portwatch-vi.xyz/lab</a>!");
+    assert.equal(richOf("(https://github.com/4lwayz/portwatch-vi)"),
+        "(<a href=\"https://github.com/4lwayz/portwatch-vi\">github.com/4lwayz/portwatch-vi</a>)");
+    assert.ok(richOf("https://github.com/4lwayz/portwatch-vi/blob/main/data/pinned.json#L1")
+        .startsWith("<a href=\"https://github.com/4lwayz/portwatch-vi/blob/main/data/pinned.json#L1\">"));
+    assert.ok(richOf("https://github.com/4lwayz/portwatch-vi?tab=readme").startsWith("<a href=\"https://github.com/4lwayz/portwatch-vi?tab=readme\">"));
+    assert.equal(richOf("see https://example.com/x?a=1&b=2."), "see (link).");
+    assert.equal(Model.parsePinned({ text: "see https://example.com/x?a=1&b=2." }, NOW).plainText, "see (link).");
+    for (const lookAlike of [
+        "https://portwatch-vi.xyz.evil.example/",
+        "https://portwatch-vi.xyz@evil.example/",
+        "https://evil.example/portwatch-vi.xyz",
+        "https://github.com/4lwayz/portwatch-vi-fake",
+        "https://github.com/4lwayz/portwatch-vi.evil",
+        "https://github.com/someone/portwatch-vi",
+        "https://github.com/4lwayz/portwatch-vi/../../evil/x",
+        "https://github.com/4lwayz/portwatch-vi/%2e%2e/%2e%2e/evil",
+        "https://github.com/4lwayz/portwatch-vi/%2E%2E/evil",
+        "https://github.com/4lwayz/portwatch-vi/.%2e/evil",
+        "https://github.com/4lwayz/portwatch-vi/./x",
+        "https://github.com/4lwayz/portwatch-vi/.?x",
+        "https://github.com/4lwayz/portwatch-vi/\\evil",
+        "https://portwatch-vi.xyz/lab/../x"
+    ]) {
+        const p = Model.parsePinned({ text: "x " + lookAlike }, NOW);
+        assert.ok(!/<a /.test(p.richText), lookAlike);
+        assert.equal(p.richText, "x (link)", lookAlike);
+        assert.equal(p.plainText, "x (link)", lookAlike);
+        assert.equal(Model.isPinnedLinkAllowed(lookAlike), false, lookAlike);
+    }
+    assert.equal(richOf("x https://"), "x https://");
+
+    const httpInvite = Model.parsePinned({ text: "join http://fluxer.gg/xxxxxxxx now" }, NOW);
+    for (const out of [httpInvite.richText, httpInvite.plainText]) {
+        assert.equal(out, "join (link) now");
+        assert.ok(!/fluxer\.gg|http/i.test(out), out);
+    }
+    for (const [input, expected] of [
+        ["HTTP://example.com/x", "(link)"],
+        ["see HTTPS://example.com/x.", "see (link)."],
+        ["(http://example.com/x).", "((link))."],
+        ["http://portwatch-vi.xyz/lab/", "(link)"],
+        ["HTTPS://portwatch-vi.xyz/lab/", "(link)"]
+    ]) {
+        const p = Model.parsePinned({ text: input }, NOW);
+        assert.equal(p.richText, expected, input);
+        assert.equal(p.plainText, expected, input);
+    }
+
+    const invite = Model.parsePinned({
+        show: true,
+        name: "4lwayz",
+        text: "JOIN THE WHIPLASH FLUXER NOW! EVERYBODY IN HERE!\n\nhttps://fluxer.gg/xxxxxxxx",
+        updated: "2026-11-28T18:41:58Z"
+    }, NOW);
+    for (const out of [invite.richText, invite.plainText]) {
+        assert.ok(!/fluxer|\.gg\/|https:\/\//.test(out), out);
+        assert.ok(out.includes("(link)"), out);
+    }
+    assert.equal(invite.richText, "JOIN THE WHIPLASH FLUXER NOW! EVERYBODY IN HERE!<br><br>(link)");
+
+    const boldLink = Model.parsePinned({ text: "**see https://portwatch-vi.xyz/lab/**" }, NOW);
+    assert.equal(boldLink.richText, "**see <a href=\"https://portwatch-vi.xyz/lab/\">portwatch-vi.xyz/lab</a>**");
+    assert.equal(boldLink.plainText, "see https://portwatch-vi.xyz/lab/");
+
+    assert.equal(Model.parsePinned({ text: "a\r\nb\rc" }, NOW).richText, "a<br>b<br>c");
+
+    const long = Model.parsePinned({ text: "  " + "y".repeat(600) + "  " }, NOW);
+    assert.equal(long.text.length, 500);
+    assert.equal(Model.PINNED_MAX, 500);
+
+    const withTracker = Model.buildDashboardModel(labTracker, labCommunity, labApi, { pinned: live }, NOW);
+    assert.equal(withTracker.activity.valid, true);
+    assert.equal(withTracker.activity.pinned.name, "4lwayz");
+    const noTracker = Model.buildDashboardModel(null, null, null, { pinned: live }, NOW);
+    assert.equal(noTracker.activity.valid, false);
+    assert.equal(noTracker.activity.pinned.updatedAgo, "2h ago");
+    assert.equal(Model.buildDashboardModel(labTracker, null, null, {}, NOW).activity.pinned, null);
+}
+
 console.log("All PortWatchModel tests passed!");

@@ -14,6 +14,8 @@ Item {
     property string errorText: ""
     property bool popoutVisible: true
     property bool nominatedExpanded: false
+    property bool waitingExpanded: false
+    readonly property int waitingPreviewCount: 2
 
     signal buildSelected(string buildId)
     signal rtModeRequested(string nextMode)
@@ -29,6 +31,17 @@ Item {
     readonly property var nominatedItems: modelValid ? listOf(labModelObj.nominatedItems) : []
     readonly property int minTesters: modelValid && numberOf(labModelObj.minTesters) > 0 ? numberOf(labModelObj.minTesters) : 25
     readonly property bool hasAnyItems: rankedItems.length + waitingItems.length + nominatedItems.length > 0
+    readonly property int hiddenWaitingCount: Math.max(0, waitingItems.length - waitingPreviewCount)
+    readonly property var shownWaitingItems: {
+        const all = waitingItems;
+        const limit = waitingExpanded ? all.length : Math.min(all.length, waitingPreviewCount);
+        const out = [];
+        for (let i = 0; i < limit; i++)
+            out.push(all[i]);
+        return out;
+    }
+    readonly property string waitingSub: modelValid ? textOf(labModelObj.waitingSub) : ""
+    readonly property string waitingNote: modelValid ? textOf(labModelObj.waitingNote) : ""
     readonly property string sortLabel: sortBy === "testers" ? "Testers" : (sortBy === "fps" ? "FPS" : "Score")
 
     implicitHeight: layoutCol.implicitHeight
@@ -436,13 +449,22 @@ Item {
         readonly property var build: modelData
         readonly property int testerCount: root.numberOf(build.testers)
         readonly property string provisional: root.provisionalTextOf(build)
+        readonly property string bonusLabel: root.textOf(build.bonusText)
+        readonly property string reportUrl: root.textOf(build.reportUrl)
+        readonly property bool apiOnly: build.apiOnly === true
+        readonly property string metaText: {
+            if (waitCard.apiOnly)
+                return [root.textOf(build.statusText), root.textOf(build.liveTestersText)].filter(s => s.length > 0).join(" · ");
+            return waitCard.testerCount + " / " + root.minTesters + " testers"
+                + (root.textOf(build.source).length > 0 ? " · see source note" : "");
+        }
 
         width: listColumn.width
         height: waitInner.implicitHeight + Theme.spacingS * 2
         radius: Theme.cornerRadiusM
         color: Theme.chipSurface
-        border.width: Theme.outlineWidth
-        border.color: Theme.outlineVariant
+        border.width: Theme.outlineWidthFocused
+        border.color: Theme.withAlpha(Theme.info, 0.75)
 
         StateLayer {
             anchors.fill: parent
@@ -500,10 +522,37 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
+                        StyledRect {
+                            id: bonusPill
+                            visible: waitCard.bonusLabel.length > 0
+                            width: visible ? bonusLbl.implicitWidth + Theme.spacingS * 2 : 0
+                            height: bonusLbl.implicitHeight + Theme.spacingXXS * 2
+                            radius: Theme.fullRadius(width, height)
+                            color: Theme.withAlpha(Theme.info, 0.16)
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            StateLayer {
+                                anchors.fill: parent
+                                tooltipText: root.textOf(waitCard.build.bonusTip)
+                                tooltipMultiline: true
+                                onClicked: root.buildSelected(root.textOf(waitCard.build.id))
+                            }
+
+                            StyledText {
+                                id: bonusLbl
+                                anchors.centerIn: parent
+                                text: waitCard.bonusLabel
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.info
+                            }
+                        }
+
                         StyledText {
-                            width: parent.width - (waitRt.visible ? waitRt.width + Theme.spacingXS : 0)
-                            text: waitCard.testerCount + " / " + root.minTesters + " testers"
-                                + (root.textOf(waitCard.build.source).length > 0 ? " · see source note" : "")
+                            width: Math.max(0, parent.width
+                                - (waitRt.visible ? waitRt.width + Theme.spacingXS : 0)
+                                - (bonusPill.visible ? bonusPill.width + Theme.spacingXS : 0))
+                            text: waitCard.metaText
                             font.pixelSize: Theme.fontSizeSmall
                             color: Theme.onSurfaceVariant
                             elide: Text.ElideRight
@@ -546,6 +595,15 @@ Item {
                         }
                     }
 
+                    DButton {
+                        visible: /^https:\/\//.test(waitCard.reportUrl)
+                        text: "Report"
+                        variant: "filled"
+                        buttonHeight: Theme.buttonHeightXXS
+                        anchors.verticalCenter: parent.verticalCenter
+                        onClicked: root.requestUrl(waitCard.reportUrl)
+                    }
+
                     DIcon {
                         name: "chevron_right"
                         size: Theme.iconSizeSmall
@@ -559,7 +617,7 @@ Item {
                 width: parent.width
                 barHeight: Theme.spacingXS
                 fraction: waitCard.testerCount / root.minTesters
-                fillColor: Theme.secondary
+                fillColor: Theme.info
             }
         }
     }
@@ -673,6 +731,7 @@ Item {
             StateLayer {
                 anchors.fill: parent
                 tooltipText: "View Lab details for " + (root.leader ? root.textOf(root.leader.name) : "")
+                tooltipMultiline: true
                 onClicked: {
                     if (root.leader)
                         root.buildSelected(root.textOf(root.leader.id));
@@ -745,7 +804,7 @@ Item {
                                     return "";
                                 const repoText = root.textOf(root.leader.repo).length > 0 && root.leader.isPrivate !== true
                                     ? root.textOf(root.leader.repo)
-                                    : "Private code";
+                                    : (root.textOf(root.leader.displayRepo).length > 0 ? root.textOf(root.leader.displayRepo) : "No public code");
                                 const site = root.textOf(root.leader.siteScoreText);
                                 return site.length > 0 ? (repoText + " · Main score: " + site) : repoText;
                             }
@@ -1060,31 +1119,14 @@ Item {
                 width: listFlick.width
                 spacing: Theme.spacingXS
 
-                SectionHeader {
-                    visible: root.rankedItems.length > 0
-                    iconName: "leaderboard"
-                    title: "Ranked builds"
-                    countText: "(" + root.rankedItems.length + ")"
-                }
-
-                Repeater {
-                    model: root.rankedItems
-
-                    delegate: RankedRow {}
-                }
-
-                Item {
-                    visible: root.rankedItems.length > 0 && root.waitingItems.length > 0
-                    width: listColumn.width
-                    height: Theme.spacingXS
-                }
-
                 StyledRect {
                     visible: root.waitingItems.length > 0
                     width: listColumn.width
                     height: waitHeadCol.implicitHeight + Theme.spacingS * 2
                     radius: Theme.cornerRadiusM
-                    color: Theme.withAlpha(Theme.secondaryContainer, 0.55)
+                    color: Theme.withAlpha(Theme.info, 0.12)
+                    border.width: Theme.outlineWidth
+                    border.color: Theme.withAlpha(Theme.info, 0.45)
 
                     Column {
                         id: waitHeadCol
@@ -1100,41 +1142,115 @@ Item {
 
                             DIcon {
                                 id: waitHeadIcon
-                                name: "hourglass_empty"
+                                name: "group_add"
                                 size: Theme.iconSizeSmall
-                                color: Theme.onSecondaryContainer
+                                color: Theme.info
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
                             StyledText {
                                 width: parent.width - waitHeadIcon.width - Theme.spacingXS
                                 text: "Needs more testers (" + root.waitingItems.length + ")"
+                                    + (root.waitingNote.length > 0 ? " · " + root.waitingNote : "")
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: Theme.fontWeightBold
-                                color: Theme.onSecondaryContainer
+                                color: Theme.onSurface
                                 elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
 
                         StyledText {
+                            visible: text.length > 0
                             width: parent.width
-                            text: "Builds need " + root.minTesters + " testers in a single RT mode before they are ranked. Scores here are provisional."
+                            text: root.waitingSub
                             font.pixelSize: Theme.fontSizeSmall
-                            color: Theme.onSecondaryContainer
+                            color: Theme.onSurfaceVariant
                             wrapMode: Text.WordWrap
                         }
                     }
                 }
 
                 Repeater {
-                    model: root.waitingItems
+                    model: root.shownWaitingItems
 
                     delegate: WaitingRow {}
                 }
 
+                StyledRect {
+                    id: waitToggle
+                    visible: root.hiddenWaitingCount > 0
+                    width: listColumn.width
+                    height: Theme.buttonHeightXS
+                    radius: Theme.cornerRadiusM
+                    color: Theme.cardSurface
+                    border.width: Theme.outlineWidth
+                    border.color: Theme.withAlpha(Theme.info, 0.45)
+
+                    StateLayer {
+                        anchors.fill: parent
+                        onClicked: root.waitingExpanded = !root.waitingExpanded
+                    }
+
+                    Row {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Theme.spacingM
+                        anchors.rightMargin: Theme.spacingS
+                        spacing: Theme.spacingXS
+
+                        DIcon {
+                            id: waitToggleIcon
+                            name: "group_add"
+                            size: Theme.iconSizeSmall
+                            color: Theme.info
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        StyledText {
+                            width: parent.width - waitToggleIcon.width - waitToggleChevron.width - Theme.spacingXS * 2
+                            text: root.waitingExpanded
+                                ? "Show fewer"
+                                : ("Show " + root.hiddenWaitingCount + " more that " + (root.hiddenWaitingCount === 1 ? "needs" : "need") + " testers")
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Theme.fontWeightMedium
+                            color: Theme.onSurface
+                            elide: Text.ElideRight
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        DIcon {
+                            id: waitToggleChevron
+                            name: root.waitingExpanded ? "expand_less" : "expand_more"
+                            size: Theme.iconSizeSmall
+                            color: Theme.onSurfaceVariant
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+                }
+
                 Item {
-                    visible: root.nominatedItems.length > 0
+                    visible: root.waitingItems.length > 0 && root.rankedItems.length > 0
+                    width: listColumn.width
+                    height: Theme.spacingXS
+                }
+
+                SectionHeader {
+                    visible: root.rankedItems.length > 0
+                    iconName: "leaderboard"
+                    title: "Ranked builds"
+                    countText: "(" + root.rankedItems.length + ")"
+                }
+
+                Repeater {
+                    model: root.rankedItems
+
+                    delegate: RankedRow {}
+                }
+
+                Item {
+                    visible: root.nominatedItems.length > 0 && (root.waitingItems.length > 0 || root.rankedItems.length > 0)
                     width: listColumn.width
                     height: Theme.spacingXS
                 }

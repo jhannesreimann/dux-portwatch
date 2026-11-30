@@ -338,6 +338,7 @@ Item {
             StateLayer {
                 anchors.fill: parent
                 tooltipText: "View pros & cons for " + (root.leader ? root.leader.name : "")
+                tooltipMultiline: true
                 onClicked: {
                     if (root.leader)
                         root.effortSelected(root.leader.id);

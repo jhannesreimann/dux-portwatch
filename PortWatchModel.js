@@ -71,6 +71,8 @@ const TICK = {
 };
 
 var LAB_MIN_TESTERS = 25;
+var LAB_POINTS = { report: 10, screenshot: 10, log: 25, needsTesters: 5, accurate: 10 };
+var LAB_PROVISIONAL_MIN_TESTERS = 5;
 var LAB_LADDER_SHARE = 30;
 var LAB_FIDELITY_FULL_FPS = 20;
 var LAB_MODES = ["on", "off"];
@@ -720,6 +722,63 @@ function labRtLabel(rt) {
     return "";
 }
 
+function labModeTesters(entry, mode) {
+    if (!entry || typeof entry !== "object")
+        return 0;
+    if (mode !== "on" && mode !== "off")
+        return Math.max(labModeTesters(entry, "on"), labModeTesters(entry, "off"));
+    const modes = entry.modes && typeof entry.modes === "object" ? entry.modes : {};
+    const m = modes[mode] && typeof modes[mode] === "object" ? modes[mode] : null;
+    const own = m && m.testers !== null && m.testers !== undefined ? m.testers : null;
+    const raw = entry.rt === mode && own === null ? entry.testers : own;
+    return Number(raw) || 0;
+}
+
+function labNeedsTesters(entry, mode) {
+    return labModeTesters(entry, mode) < LAB_MIN_TESTERS;
+}
+
+function labBonusPoints() {
+    return LAB_POINTS.report + LAB_POINTS.needsTesters;
+}
+
+function labBonusText() {
+    return "+" + labBonusPoints() + " points";
+}
+
+function labBonusTip(mode) {
+    const earn = labBonusPoints();
+    const tail = " instead of " + LAB_POINTS.report + " until the build has " + LAB_MIN_TESTERS + " testers ";
+    const shot = ", and " + LAB_POINTS.screenshot + " more with a 4K screenshot.";
+    if (mode === "on" || mode === "off")
+        return "A report with " + labRtLabel(mode) + " earns " + earn + " points" + tail + "with " + labRtLabel(mode) + shot;
+    return "A report here earns " + earn + " points" + tail + "in that RT mode" + shot;
+}
+
+function labWaitingNote(mode) {
+    if (mode === "on" || mode === "off")
+        return "not ranked with " + labRtLabel(mode) + " yet";
+    return "not on the bar yet";
+}
+
+function labWaitingSub(mode) {
+    const bonus = " earns " + LAB_POINTS.needsTesters + " bonus points.";
+    if (mode === "on" || mode === "off")
+        return "A build ranks with " + labRtLabel(mode) + " once " + LAB_MIN_TESTERS + " people have tested it with "
+            + labRtLabel(mode) + ". Until then, a report with " + labRtLabel(mode) + bonus;
+    return "A build joins the bar and the ranking once " + LAB_MIN_TESTERS
+        + " people have tested it in the same mode, with RT on or off. Until then, a report on it" + bonus;
+}
+
+function labNeedsTestersLine(testers, mode) {
+    const n = Number(testers) || 0;
+    const earn = "a report earns " + labBonusPoints() + " points instead of " + LAB_POINTS.report + ".";
+    if (mode === "on" || mode === "off")
+        return "Needs testers: " + n + " of " + LAB_MIN_TESTERS + " with " + labRtLabel(mode)
+            + " before it ranks in that mode. Until then " + earn;
+    return "Needs testers: " + n + " of " + LAB_MIN_TESTERS + " in one RT mode before it goes on the bar. Until then " + earn;
+}
+
 function labModeView(b, mode) {
     const modes = b.modes && typeof b.modes === "object" ? b.modes : {};
     const m = modes[mode] && typeof modes[mode] === "object" ? modes[mode] : null;
@@ -956,11 +1015,15 @@ function labModeSummaries(b) {
         const works = src ? finiteOrNull(src.worksShare) : null;
         const crashes = src ? finiteOrNull(src.crashesPerHour) : null;
         const hasData = testers > 0 && score !== null;
+        const short = labNeedsTesters(b, mode);
         return {
             mode: mode,
             label: labRtLabel(mode),
             hasData: hasData,
             qualified: hasData && testers >= LAB_MIN_TESTERS,
+            needsTesters: short,
+            bonusPoints: short ? labBonusPoints() : 0,
+            bonusText: short ? labBonusText() : "",
             isMain: b.rt === mode,
             score: score,
             scoreText: score !== null ? formatScore(score) : "—",
@@ -1035,8 +1098,11 @@ function normalizeLabItem(entry, ctx) {
     const qualified = entry.qualified;
     const score = qualified ? finiteOrNull(lab.score) : null;
     const prov = entry.provisional;
-    const provScore = !qualified && prov ? labViewScore(prov) : null;
     const provTesters = prov ? (Number(prov.testers) || 0) : 0;
+    const provScore = !qualified && prov && provTesters >= LAB_PROVISIONAL_MIN_TESTERS ? labViewScore(prov) : null;
+    const apiOnly = entry.apiOnly === true;
+    const liveTesters = meta ? meta.testers : 0;
+    const viewMode = entry.viewMode === "on" || entry.viewMode === "off" ? entry.viewMode : "";
     const g = v.gta || {};
     const fpsRaw = finiteOrNull(g.fps);
     const fps = fpsRaw !== null ? fpsRaw : 0;
@@ -1067,7 +1133,12 @@ function normalizeLabItem(entry, ctx) {
         apiRepo: meta ? meta.repo : "",
         apiStatus: meta ? meta.status : "",
         endorsements: meta ? meta.endorsements : 0,
-        liveTesters: meta ? meta.testers : 0,
+        liveTesters: liveTesters,
+        apiOnly: apiOnly,
+        statusText: apiOnly ? "Not scored yet" : "",
+        liveTestersText: apiOnly
+            ? ((liveTesters > 0 ? plural(liveTesters, "tester", "testers") + " so far" : "No testers yet") + " · scored hourly")
+            : "",
         createdAtMs: meta ? meta.createdAtMs : 0,
         testingAtMs: meta ? meta.testingAtMs : 0,
         effortId: effortId,
@@ -1094,6 +1165,12 @@ function normalizeLabItem(entry, ctx) {
         provisionalScore: provScore,
         provisionalScoreText: provScore !== null ? formatScore(provScore) : "",
         provisionalNote: provScore !== null ? ("provisional · " + provTesters + "/" + LAB_MIN_TESTERS) : "",
+        provisionalMinTesters: LAB_PROVISIONAL_MIN_TESTERS,
+        needsTesters: !qualified,
+        bonusPoints: qualified ? 0 : labBonusPoints(),
+        bonusText: qualified ? "" : labBonusText(),
+        bonusTip: qualified ? "" : labBonusTip(viewMode),
+        needsTestersText: qualified ? "" : labNeedsTestersLine(testers, viewMode),
         reached: reached,
         reachedLabel: reached ? milestoneLabel(reached) : "",
         playable: lab.playable === true,
@@ -1122,8 +1199,21 @@ function normalizeLabItem(entry, ctx) {
     };
 }
 
-function emptyLabModel(rtMode, sortKey, endorsementsNeeded) {
+function labBonusFields(rtMode) {
     return {
+        points: Object.assign({}, LAB_POINTS),
+        provisionalMinTesters: LAB_PROVISIONAL_MIN_TESTERS,
+        bonusPoints: labBonusPoints(),
+        bonusExtraPoints: LAB_POINTS.needsTesters,
+        bonusText: labBonusText(),
+        bonusTip: labBonusTip(rtMode),
+        waitingNote: labWaitingNote(rtMode),
+        waitingSub: labWaitingSub(rtMode)
+    };
+}
+
+function emptyLabModel(rtMode, sortKey, endorsementsNeeded) {
+    return Object.assign({
         valid: false,
         updatedIso: "",
         updatedAgo: "",
@@ -1152,7 +1242,37 @@ function emptyLabModel(rtMode, sortKey, endorsementsNeeded) {
             rankedCount: 0,
             answer: "Not yet"
         }
-    };
+    }, labBonusFields(rtMode));
+}
+
+function labApiOnlyEntries(apiItems, communityBuilds, mode) {
+    const has = Object.prototype.hasOwnProperty;
+    return apiItems
+        .filter(x => x.status === "testing" && !has.call(communityBuilds, x.id))
+        .sort((a, b) => (b.testers - a.testers) || (b.testingAtMs - a.testingAtMs) || a.name.localeCompare(b.name))
+        .map(x => ({
+            view: {
+                id: x.id,
+                name: x.name,
+                repo: x.repo,
+                source: x.source,
+                effortId: x.effortId,
+                testers: 0,
+                rt: mode || "",
+                lab: null,
+                gta: {},
+                byVendor: {},
+                fpsRange: null,
+                need: null,
+                memoryAtLeast: null,
+                worksShare: null,
+                crashesPerHour: null,
+                modes: {}
+            },
+            qualified: false,
+            provisional: null,
+            apiOnly: true
+        }));
 }
 
 function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) {
@@ -1215,24 +1335,28 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
     }
 
     const ctx = { apiById: api.byId, effortById: effortById, rawById: rawById };
-    const normalizeAll = (list) => list.map(entry => normalizeLabItem(
-        Object.assign({}, entry, { totalTesters: rawById[entry.view.id] ? rawById[entry.view.id].testers : 0 }), ctx));
+    const normalizeAll = (list, mode) => list.map(entry => normalizeLabItem(
+        Object.assign({}, entry, {
+            totalTesters: rawById[entry.view.id] ? rawById[entry.view.id].testers : 0,
+            viewMode: mode
+        }), ctx));
 
     const best = labViews(builds, "");
-    const bestRanked = normalizeAll(best.ranked);
+    const bestRanked = normalizeAll(best.ranked, "");
     for (let i = 0; i < bestRanked.length; i++)
         bestRanked[i].rank = i + 1;
-    const bestWaiting = normalizeAll(best.waiting);
+    const bestWaiting = normalizeAll(best.waiting, "");
 
     let rankedItems = bestRanked;
     let waitingItems = bestWaiting;
     if (rtMode) {
         const filtered = labViews(builds, rtMode);
-        rankedItems = normalizeAll(filtered.ranked);
+        rankedItems = normalizeAll(filtered.ranked, rtMode);
         for (let i = 0; i < rankedItems.length; i++)
             rankedItems[i].rank = i + 1;
-        waitingItems = normalizeAll(filtered.waiting);
+        waitingItems = normalizeAll(filtered.waiting, rtMode);
     }
+    waitingItems = waitingItems.concat(normalizeAll(labApiOnlyEntries(api.items, communityData.builds, rtMode), rtMode));
     if (sortKey !== "score")
         rankedItems = rankedItems.slice().sort(LAB_SORTS[sortKey]);
 
@@ -1268,7 +1392,7 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
     const leaderScore = leader ? leader.score : 0;
     const totals = communityData.totals || {};
 
-    return {
+    return Object.assign({
         valid: true,
         updatedIso: String(communityData.updated || ""),
         updatedAgo: formatAgo(communityData.updated, now),
@@ -1297,7 +1421,7 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
             rankedCount: bestRanked.length,
             answer: headlineAnswer(furthest ? furthest.key : "", leaderScore)
         }
-    };
+    }, labBonusFields(rtMode));
 }
 
 function exeStatusLabel(status) {
@@ -1308,7 +1432,84 @@ function exeStatusLabel(status) {
     return status ? String(status) : "";
 }
 
-function buildActivityModel(trackerRaw, labModel, nowMs) {
+var PINNED_MAX = 500;
+var PINNED_NAME_MAX = 40;
+var PINNED_DEFAULT_NAME = "4lwayz";
+
+function escapeStyledText(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function pinnedRichSegment(s) {
+    return escapeStyledText(s)
+        .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+        .replace(/\n/g, "<br>");
+}
+
+function pinnedLinkLabel(url) {
+    const shown = url.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "");
+    return shown.length > 42 ? shown.slice(0, 40) + "…" : shown;
+}
+
+var PINNED_LINK_TOKEN = "(link)";
+
+function isPinnedLinkAllowed(url) {
+    if (typeof url !== "string")
+        return false;
+    const m = /^https:\/\/((www\.)?portwatch-vi\.xyz|github\.com\/4lwayz\/portwatch-vi)([/?#].*)?$/.exec(url);
+    if (!m)
+        return false;
+    return !/\.\.|%2e|\/\.([/?#]|$)|\\/i.test(m[3] || "");
+}
+
+function mapPinnedParts(text, onText, onUrl) {
+    return String(text).split(/(https?:\/\/[^\s<>"']+)/gi).map((part, i) => {
+        if (i % 2 === 0)
+            return onText(part);
+        const url = part.replace(/[.,;:!?)\]*]+$/, "");
+        return onUrl(url, part.slice(url.length));
+    }).join("");
+}
+
+function pinnedRichText(text) {
+    return mapPinnedParts(text, pinnedRichSegment, (url, tail) => {
+        if (!isPinnedLinkAllowed(url))
+            return escapeStyledText(PINNED_LINK_TOKEN + tail);
+        return "<a href=\"" + url + "\">" + escapeStyledText(pinnedLinkLabel(url)) + "</a>" + escapeStyledText(tail);
+    });
+}
+
+function pinnedPlainText(text) {
+    return mapPinnedParts(text, s => s, (url, tail) => (isPinnedLinkAllowed(url) ? url : PINNED_LINK_TOKEN) + tail)
+        .replace(/\*\*(.+?)\*\*/g, "$1");
+}
+
+function pinnedTextOf(text) {
+    return typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim().slice(0, PINNED_MAX) : "";
+}
+
+function parsePinned(raw, nowMs) {
+    if (!raw || typeof raw !== "object" || isList(raw) || raw.show === false)
+        return null;
+    const text = pinnedTextOf(raw.text);
+    if (text.length === 0)
+        return null;
+    const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
+    const name = (rawName || PINNED_DEFAULT_NAME).slice(0, PINNED_NAME_MAX);
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const updated = typeof raw.updated === "string" && Number.isFinite(Date.parse(raw.updated)) ? raw.updated : "";
+    return {
+        name: name,
+        initial: (Array.from(name)[0] || "?").toUpperCase(),
+        text: text,
+        richText: pinnedRichText(text),
+        plainText: pinnedPlainText(text),
+        updatedIso: updated,
+        updatedAgo: formatAgo(updated, now)
+    };
+}
+
+function buildActivityModel(trackerRaw, labModel, nowMs, pinnedRaw) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const raw = trackerRaw && typeof trackerRaw === "object" ? trackerRaw : {};
     const exeRaw = raw.exe && typeof raw.exe === "object" ? raw.exe : null;
@@ -1358,7 +1559,8 @@ function buildActivityModel(trackerRaw, labModel, nowMs) {
         teamBuilds: labModel && isList(labModel.teamBuildItems) ? toArray(labModel.teamBuildItems) : [],
         exe: exe,
         changes: changes,
-        news: news
+        news: news,
+        pinned: parsePinned(pinnedRaw, now)
     };
 }
 
@@ -1394,7 +1596,7 @@ function buildDashboardModel(trackerRaw, communityRaw, apiBuildsRaw, options, no
         sort: opts.trackerSort,
         labByEffortId: lab.byEffortId
     });
-    const activity = buildActivityModel(trackerRaw, lab, now);
+    const activity = buildActivityModel(trackerRaw, lab, now, opts.pinned);
 
     let barLeader = null;
     if (topBarSource !== "tracker" && lab.valid && lab.headline.leader)

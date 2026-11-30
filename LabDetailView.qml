@@ -15,7 +15,21 @@ Item {
 
     readonly property bool hasBuild: !!build
     readonly property bool isQualified: hasBuild && build.qualified === true
+    readonly property bool needsTesters: hasBuild && build.needsTesters === true
+    readonly property bool isApiOnly: hasBuild && build.apiOnly === true
     readonly property int minTesters: hasBuild && numberOf(build.minTesters) > 0 ? numberOf(build.minTesters) : 25
+    readonly property string statusLine: {
+        if (!hasBuild || isQualified)
+            return "";
+        if (isApiOnly)
+            return [textOf(build.statusText), textOf(build.liveTestersText)].filter(s => s.length > 0).join(" · ");
+        const testers = numberOf(build.testers);
+        if (textOf(build.provisionalScoreText).length > 0)
+            return "Provisional · " + testers + "/" + minTesters + " testers in one RT mode. Not ranked yet.";
+        const floor = numberOf(build.provisionalMinTesters);
+        return "Not ranked yet · " + testers + "/" + minTesters + " testers"
+            + (floor > 0 ? (". A provisional score shows from " + floor + " testers.") : ".");
+    }
     readonly property string sourceText: hasBuild ? textOf(build.source) : ""
     readonly property string displayScoreText: {
         if (!hasBuild)
@@ -69,7 +83,7 @@ Item {
             tags.push({ text: rt, tone: "rt" });
         if (build.isTeamBuild === true)
             tags.push({ text: "Team build · no public repo", tone: "neutral" });
-        if (textOf(build.crashesText).length > 0)
+        if (build.crashesPerHour !== null && build.crashesPerHour !== undefined && textOf(build.crashesText).length > 0)
             tags.push({ text: textOf(build.crashesText), tone: "neutral" });
         if (textOf(build.siteScoreText).length > 0)
             tags.push({ text: "Tracker " + build.siteScoreText, tone: "primary" });
@@ -231,6 +245,7 @@ Item {
         id: modeLine
         property string label: ""
         property string value: ""
+        property color valueColor: Theme.onSurface
 
         spacing: Theme.spacingXS
 
@@ -248,7 +263,7 @@ Item {
             text: modeLine.value.length > 0 ? modeLine.value : "—"
             font.pixelSize: Theme.fontSizeSmall
             font.weight: Theme.fontWeightMedium
-            color: Theme.onSurface
+            color: modeLine.valueColor
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight
         }
@@ -349,6 +364,14 @@ Item {
                 width: parent.width
                 label: "Crashes"
                 value: modeCard.hasData ? root.textOf(modeCard.mode.crashesText) : ""
+            }
+
+            ModeLine {
+                visible: modeCard.mode.needsTesters === true && root.textOf(modeCard.mode.bonusText).length > 0
+                width: parent.width
+                label: "Report bonus"
+                value: root.textOf(modeCard.mode.bonusText)
+                valueColor: Theme.info
             }
         }
     }
@@ -558,7 +581,7 @@ Item {
                     id: reportBtn
                     visible: root.hasBuild && root.isSafeUrl(root.build.reportUrl)
                     text: "Report"
-                    variant: "outlined"
+                    variant: root.needsTesters ? "filled" : "outlined"
                     buttonHeight: Theme.buttonHeightXS
                     maximumWidth: topBar.actionMaxW
                     onClicked: root.openLink(root.build.reportUrl)
@@ -600,6 +623,59 @@ Item {
                 id: detailContentCol
                 width: detailFlick.width
                 spacing: Theme.spacingS
+
+                StyledRect {
+                    visible: root.needsTesters && root.textOf(root.build.needsTestersText).length > 0
+                    width: parent.width
+                    height: bonusRow.implicitHeight + Theme.spacingS * 2
+                    radius: Theme.cornerRadiusM
+                    color: Theme.withAlpha(Theme.info, 0.10)
+                    border.width: Theme.outlineWidthFocused
+                    border.color: Theme.withAlpha(Theme.info, 0.75)
+
+                    Row {
+                        id: bonusRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: Theme.spacingS
+                        spacing: Theme.spacingS
+
+                        StyledRect {
+                            id: detailBonusPill
+                            visible: detailBonusLbl.text.length > 0
+                            width: visible ? detailBonusLbl.implicitWidth + Theme.spacingS * 2 : 0
+                            height: detailBonusLbl.implicitHeight + Theme.spacingXXS * 2
+                            radius: Theme.fullRadius(width, height)
+                            color: Theme.withAlpha(Theme.info, 0.18)
+
+                            StateLayer {
+                                anchors.fill: parent
+                                tooltipText: root.hasBuild ? root.textOf(root.build.bonusTip) : ""
+                                tooltipMultiline: true
+                                disabled: !root.hasBuild || !root.isSafeUrl(root.build.reportUrl)
+                                onClicked: root.openLink(root.build.reportUrl)
+                            }
+
+                            StyledText {
+                                id: detailBonusLbl
+                                anchors.centerIn: parent
+                                text: root.hasBuild ? root.textOf(root.build.bonusText) : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.info
+                            }
+                        }
+
+                        StyledText {
+                            width: detailBonusPill.visible ? bonusRow.width - detailBonusPill.width - bonusRow.spacing : bonusRow.width
+                            text: root.hasBuild ? root.textOf(root.build.needsTestersText) : ""
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
 
                 StyledRect {
                     width: parent.width
@@ -684,10 +760,9 @@ Item {
                         }
 
                         StyledText {
-                            visible: root.hasBuild && !root.isQualified
+                            visible: text.length > 0
                             width: parent.width
-                            text: "Provisional · " + (root.hasBuild ? root.numberOf(root.build.testers) : 0) + "/" + root.minTesters
-                                + " testers in one RT mode. Not ranked yet."
+                            text: root.statusLine
                             font.pixelSize: Theme.fontSizeSmall
                             color: Theme.secondary
                             wrapMode: Text.WordWrap
@@ -778,9 +853,11 @@ Item {
                             MetricTile {
                                 width: metricRow.tileW
                                 label: "Testers"
-                                value: root.hasBuild
-                                    ? (root.numberOf(root.build.testers) + " (" + root.numberOf(root.build.reports) + " rep)")
-                                    : ""
+                                value: !root.hasBuild
+                                    ? ""
+                                    : (root.isApiOnly
+                                        ? (root.numberOf(root.build.liveTesters) + " so far")
+                                        : (root.numberOf(root.build.testers) + " (" + root.numberOf(root.build.reports) + " rep)"))
                             }
                         }
 
