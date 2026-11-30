@@ -10,6 +10,7 @@ Rectangle {
     property color fillColor: Theme.primary
     property color trackColor: Theme.withAlpha(Theme.outlineVariant, 0.45)
     property bool showPlayableMark: false
+    property real playableMarkFraction: 0.5
     property real barHeight: Theme.spacingXS + Theme.spacingXXS
 
     readonly property real clampedFraction: Math.max(0, Math.min(1, Number(fraction) || 0))
@@ -39,7 +40,7 @@ Rectangle {
 
     Rectangle {
         visible: root.showPlayableMark
-        x: Math.round(parent.width * 0.5 - width / 2)
+        x: Math.round(parent.width * Math.max(0, Math.min(1, root.playableMarkFraction)) - width / 2)
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: Theme.spacingXXS

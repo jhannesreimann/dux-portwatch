@@ -11,6 +11,7 @@ Item {
     property var openUrlFn: null
 
     signal backRequested
+    signal labBuildSelected(string buildId)
 
     function resetScroll() {
         detailFlick.contentY = 0;
@@ -180,8 +181,21 @@ Item {
             }
 
             Item {
-                width: Math.max(0, parent.width - backBtn.width - openRepoBtn.width - Theme.spacingS * 2)
+                width: Math.max(0, parent.width - backBtn.width - (storyBtn.visible ? storyBtn.width + Theme.spacingS : 0) - openRepoBtn.width - Theme.spacingS * 2)
                 height: Theme.outlineWidth
+            }
+
+            DButton {
+                id: storyBtn
+                visible: root.effort !== null && !!root.effort.storyUrl && root.effort.storyUrl.length > 0
+                text: "Story"
+                iconName: "article"
+                variant: "outlined"
+                buttonHeight: Theme.buttonHeightXS
+                onClicked: {
+                    if (root.effort && root.openUrlFn)
+                        root.openUrlFn(root.effort.storyUrl);
+                }
             }
 
             DButton {
@@ -339,6 +353,55 @@ Item {
                             }
                         }
 
+                        StyledRect {
+                            id: labStrip
+                            visible: !!root.effort && !!root.effort.labScoreText && root.effort.labScoreText.length > 0
+                            width: parent.width
+                            height: labRow.implicitHeight + Theme.spacingS * 2
+                            radius: Theme.cornerRadiusS
+                            color: Theme.secondaryContainer
+
+                            StateLayer {
+                                anchors.fill: parent
+                                tooltipText: "Open PortWatch Lab build"
+                                onClicked: {
+                                    if (root.effort && root.effort.labBuildId)
+                                        root.labBuildSelected(root.effort.labBuildId);
+                                }
+                            }
+
+                            Row {
+                                id: labRow
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.margins: Theme.spacingS
+                                spacing: Theme.spacingS
+
+                                StyledText {
+                                    width: parent.width - labChevron.width - Theme.spacingS
+                                    text: root.effort && root.effort.labScoreText
+                                        ? ("Community Lab score: " + root.effort.labScoreText
+                                            + (root.effort.labRt ? (" • RT " + root.effort.labRt) : "")
+                                            + (root.effort.labTesters > 0 ? (" • " + root.effort.labTesters + " testers") : ""))
+                                        : ""
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.weight: Theme.fontWeightMedium
+                                    color: Theme.onSecondaryContainer
+                                    elide: Text.ElideRight
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                DIcon {
+                                    id: labChevron
+                                    name: "chevron_right"
+                                    size: Theme.iconSizeSmall
+                                    color: Theme.onSecondaryContainer
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                        }
+
                         Flow {
                             width: parent.width
                             spacing: Theme.spacingXS
@@ -352,7 +415,7 @@ Item {
                                         tags.push(root.effort.approach);
                                     if (root.effort.target)
                                         tags.push(root.effort.target);
-                                    if (Array.isArray(root.effort.gpus)) {
+                                    if (root.effort.gpus && root.effort.gpus.length > 0) {
                                         for (let i = 0; i < root.effort.gpus.length; i++)
                                             tags.push(root.effort.gpus[i]);
                                     }
@@ -364,6 +427,10 @@ Item {
                                         tags.push("Archived");
                                     if (root.effort.pushedAgo)
                                         tags.push("Updated " + root.effort.pushedAgo);
+                                    if ((root.effort.commits7d || 0) > 0)
+                                        tags.push("7d commits: " + root.effort.commits7d);
+                                    if ((root.effort.openIssues || 0) > 0)
+                                        tags.push("Issues: " + root.effort.openIssues);
                                     return tags;
                                 }
 

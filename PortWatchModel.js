@@ -1,7 +1,5 @@
 .pragma library
 
-// Scoring and normalization model matching github.com/4lwayz/portwatch-vi (assets/js/scoring.js).
-
 const MILESTONES = [
     { key: "groundwork", label: "Groundwork", at: 0 },
     { key: "loads", label: "Exe runs", at: 10 },
@@ -71,6 +69,46 @@ const TICK = {
     playable: 50,
     complete: 100
 };
+
+var LAB_MIN_TESTERS = 25;
+var LAB_LADDER_SHARE = 30;
+var LAB_FIDELITY_FULL_FPS = 20;
+var LAB_MODES = ["on", "off"];
+var LAB_TRACKS = [
+    { key: "perf", label: "Frame rate", weight: 0.4 },
+    { key: "render", label: "Graphical fidelity", weight: 0.4 },
+    { key: "memory", label: "Memory use", weight: 0.2 }
+];
+var LAB_FEATURES = [
+    { key: "lighting", label: "Lighting", w: 2 },
+    { key: "shadows", label: "Shadows", w: 1.5 },
+    { key: "textures", label: "Textures", w: 2 },
+    { key: "characters", label: "Characters", w: 1.5 },
+    { key: "vegetation", label: "Vegetation", w: 1 },
+    { key: "water", label: "Water", w: 1 },
+    { key: "sky", label: "Sky & weather", w: 1 },
+    { key: "reflections", label: "Reflections", w: 1 },
+    { key: "raytracing", label: "Ray tracing", w: 1 },
+    { key: "vehicles", label: "Vehicles", w: 1 },
+    { key: "hud", label: "HUD & map", w: 1 }
+];
+var LAB_LADDER_STEPS = ["loads", "boots", "menu", "world", "playable"];
+const PORTWATCH_SITE = "https://portwatch-vi.xyz";
+
+function isList(v) {
+    return !!v && typeof v === "object" && typeof v.length === "number" && typeof v !== "string";
+}
+
+function toArray(v) {
+    if (Array.isArray(v))
+        return v;
+    if (!isList(v))
+        return [];
+    const out = [];
+    for (let i = 0; i < v.length; i++)
+        out.push(v[i]);
+    return out;
+}
 
 function clamp01(v) {
     const n = Number(v);
@@ -212,9 +250,56 @@ function safeHttpsUrl(url) {
     return "";
 }
 
+function safeNewsUrl(link) {
+    if (typeof link === "string" && /^[\w-]+$/.test(link))
+        return PORTWATCH_SITE + "/news/" + link + ".html";
+    if (typeof link === "string" && /^\/?news\/[\w-]+\.html$/.test(link))
+        return PORTWATCH_SITE + "/" + link.replace(/^\//, "");
+    return safeHttpsUrl(link);
+}
+
+function finiteOrNull(v) {
+    if (v === null || v === undefined || v === "")
+        return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+}
+
+function round1(n) {
+    return Math.round((Number(n) || 0) * 10) / 10;
+}
+
 function formatScore(score) {
     const rounded = Math.round((Number(score) || 0) * 10) / 10;
     return String(rounded) + "%";
+}
+
+function formatPercent(fraction) {
+    return Math.round(clamp01(fraction) * 100) + "%";
+}
+
+function formatFps(n) {
+    const rounded = Math.round((Number(n) || 0) * 10) / 10;
+    return Number(n) >= 10 ? String(rounded).replace(/\.0$/, "") : String(rounded);
+}
+
+function fpsShortText(fps) {
+    return fps > 0 ? (Math.round(fps) + " FPS") : "";
+}
+
+function plural(n, one, many) {
+    return n + " " + (n === 1 ? one : many);
+}
+
+function parseMs(value) {
+    if (typeof value === "number" && Number.isFinite(value))
+        return value;
+    if (typeof value === "string" && value.length > 0) {
+        const parsed = Date.parse(value);
+        if (Number.isFinite(parsed))
+            return parsed;
+    }
+    return 0;
 }
 
 function formatCompactCount(n) {
@@ -231,7 +316,7 @@ function formatCompactCount(n) {
 function formatAgo(isoString, nowMs) {
     if (!isoString)
         return "";
-    const parsed = Date.parse(isoString);
+    const parsed = typeof isoString === "number" ? isoString : Date.parse(isoString);
     if (!Number.isFinite(parsed))
         return "";
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
@@ -300,7 +385,7 @@ function verificationLabel(v) {
 }
 
 function normalizeGpus(raw) {
-    if (!Array.isArray(raw))
+    if (!isList(raw))
         return [];
     const out = [];
     for (let i = 0; i < raw.length; i++) {
@@ -311,7 +396,15 @@ function normalizeGpus(raw) {
     return out;
 }
 
-function normalizeEffort(effort, nameById, nowMs) {
+
+function labLinkFor(labByEffortId, effortId) {
+    if (!labByEffortId || !effortId)
+        return null;
+    const entry = labByEffortId[effortId];
+    return entry && typeof entry === "object" ? entry : null;
+}
+
+function normalizeEffort(effort, nameById, nowMs, labByEffortId) {
     const scored = scoreEffort(effort);
     const isPriv = isPrivateBuild(effort);
     const gta = effort.gta || {};
@@ -324,8 +417,8 @@ function normalizeEffort(effort, nameById, nowMs) {
     const gpus = normalizeGpus(effort.gpu);
 
     let basedOnText = "";
-    if (Array.isArray(effort.basedOn) && effort.basedOn.length > 0) {
-        const names = effort.basedOn.map(id => nameById[id] || id);
+    if (isList(effort.basedOn) && effort.basedOn.length > 0) {
+        const names = toArray(effort.basedOn).map(id => nameById[id] || id);
         basedOnText = "Based on " + names.join(", ");
     }
 
@@ -333,6 +426,8 @@ function normalizeEffort(effort, nameById, nowMs) {
     const openUrl = ghUrl;
     const proofUrl = effort.proof ? safeHttpsUrl(effort.proof.url) : "";
     const breakdown = buildBreakdown(effort, scored);
+    const lab = labLinkFor(labByEffortId, effort.id);
+    const labScore = lab ? finiteOrNull(lab.score) : null;
 
     return {
         id: String(effort.id || ""),
@@ -347,6 +442,8 @@ function normalizeEffort(effort, nameById, nowMs) {
         nuked: isNuked,
         nukedAt: nukedObj && nukedObj.at ? String(nukedObj.at) : "",
         nukedNote: nukedObj && nukedObj.note ? String(nukedObj.note) : "",
+        nukedShow: !!(nukedObj && nukedObj.show === true),
+        nukedKeepScore: !!(nukedObj && nukedObj.keepScore === true),
         gpus: gpus,
         gpuText: gpus.join(" / "),
         approach: String(effort.approach || ""),
@@ -362,28 +459,37 @@ function normalizeEffort(effort, nameById, nowMs) {
         fps: fps,
         hasFps: fps > 0,
         fpsText: fps > 0 ? (Math.round(fps) + " FPS") : "—",
+        fpsShort: fpsShortText(fps),
         fpsDetailText: fps > 0 ? (Math.round(fps) + " FPS") : (scored.playable ? "Unmeasured" : "Not playable yet"),
         stabilityLabel: stabLabel,
-        pros: Array.isArray(effort.highlights) ? effort.highlights.map(String) : [],
-        cons: Array.isArray(effort.blockers) ? effort.blockers.map(String) : [],
+        pros: isList(effort.highlights) ? toArray(effort.highlights).map(String) : [],
+        cons: isList(effort.blockers) ? toArray(effort.blockers).map(String) : [],
         stars: Number(stats.stars) || 0,
         starsText: isPriv ? "Private" : formatCompactCount(stats.stars),
         forksText: formatCompactCount(stats.forks),
+        commits7d: Number(stats.commits7d) || 0,
+        openIssues: Number(stats.openIssues) || 0,
         repoMissing: stats.missing === true,
         repoArchived: stats.archived === true,
         pushedAgo: formatAgo(stats.pushedAt, nowMs),
+        pushedAtMs: parseMs(stats.pushedAt),
         openUrl: openUrl,
         isGitHubLink: ghUrl.length > 0,
+        storyUrl: safeNewsUrl(effort.link),
         proofUrl: proofUrl,
         proofLabel: effort.proof && effort.proof.label ? String(effort.proof.label) : "Watch proof",
         breakdownKind: breakdown.kind,
-        breakdownRows: breakdown.rows
+        breakdownRows: breakdown.rows,
+        labBuildId: lab && lab.id ? String(lab.id) : "",
+        labScore: labScore,
+        labScoreText: labScore !== null ? formatScore(labScore) : "",
+        labRt: lab && lab.rt ? String(lab.rt) : "",
+        labTesters: lab ? (Number(lab.testers) || 0) : 0,
+        labQualified: !!(lab && lab.qualified)
     };
 }
 
-function compareEfforts(a, b) {
-    if (a.nuked !== b.nuked)
-        return a.nuked ? 1 : -1;
+function compareByScore(a, b) {
     if (b.score !== a.score)
         return b.score - a.score;
     if (b.stars !== a.stars)
@@ -392,6 +498,30 @@ function compareEfforts(a, b) {
         return b.fps - a.fps;
     return a.name.localeCompare(b.name);
 }
+
+function compareEfforts(a, b) {
+    if (a.nuked !== b.nuked)
+        return a.nuked ? 1 : -1;
+    return compareByScore(a, b);
+}
+
+const EFFORT_SORTS = {
+    score: compareEfforts,
+    stars: (a, b) => {
+        if (a.nuked !== b.nuked)
+            return a.nuked ? 1 : -1;
+        if (b.stars !== a.stars)
+            return b.stars - a.stars;
+        return compareByScore(a, b);
+    },
+    active: (a, b) => {
+        if (a.nuked !== b.nuked)
+            return a.nuked ? 1 : -1;
+        if (b.pushedAtMs !== a.pushedAtMs)
+            return b.pushedAtMs - a.pushedAtMs;
+        return compareByScore(a, b);
+    }
+};
 
 function withRanks(list) {
     const out = [];
@@ -404,22 +534,77 @@ function withRanks(list) {
     return out;
 }
 
-function buildModel(rawData, includePrivateInTop, nowMs) {
-    if (!rawData || !Array.isArray(rawData.efforts)) {
-        return {
-            valid: false,
-            items: [],
-            raceItems: [],
-            allTrackedItems: [],
-            watchlistItems: [],
-            topPublic: null,
-            topOverall: null,
-            barLeader: null,
-            updatedIso: "",
-            updatedAgo: ""
-        };
-    }
+function sortedBy(list, sortKey) {
+    const cmp = EFFORT_SORTS[sortKey];
+    if (!cmp || cmp === compareEfforts)
+        return list;
+    return list.slice().sort(cmp);
+}
 
+function emptyTrackerModel() {
+    return {
+        valid: false,
+        items: [],
+        raceItems: [],
+        allTrackedItems: [],
+        watchlistItems: [],
+        privateItems: [],
+        availableRaceGpus: [],
+        gpuFilter: "",
+        sort: "score",
+        topPublic: null,
+        topOverall: null,
+        headlineLeader: null,
+        headline: null,
+        barLeader: null,
+        updatedIso: "",
+        updatedAgo: ""
+    };
+}
+
+function trackerHeadline(counted) {
+    if (counted.length === 0)
+        return null;
+    const top3 = counted.slice(0, 3);
+    const top3Average = round1(top3.reduce((s, e) => s + e.score, 0) / top3.length);
+    let furthestIdx = 0;
+    for (let i = 0; i < counted.length; i++) {
+        const idx = MILESTONES.findIndex(m => m.key === counted[i].reached);
+        if (idx > furthestIdx)
+            furthestIdx = idx;
+    }
+    const furthest = MILESTONES[furthestIdx];
+    const leader = counted[0];
+    return {
+        leader: leader,
+        score: leader.score,
+        scoreText: leader.scoreText,
+        top3Average: top3Average,
+        top3Text: formatScore(top3Average),
+        furthestKey: furthest.key,
+        furthestLabel: furthest.label,
+        countedCount: counted.length,
+        answer: headlineAnswer(furthest.key, leader.score)
+    };
+}
+
+function headlineAnswer(furthestKey, score) {
+    if (furthestKey === "complete")
+        return "Yes";
+    if (score >= 75)
+        return "Mostly";
+    if (furthestKey === "playable")
+        return "Sort of";
+    return "Not yet";
+}
+
+function buildModel(rawData, includePrivateInTop, nowMs, options) {
+    if (!rawData || !isList(rawData.efforts))
+        return emptyTrackerModel();
+
+    const opts = options || {};
+    const gpuFilter = GPU_BRANDS.indexOf(opts.gpuFilter) !== -1 ? opts.gpuFilter : "";
+    const sortKey = EFFORT_SORTS[opts.sort] ? opts.sort : "score";
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const nameById = {};
     for (let i = 0; i < rawData.efforts.length; i++) {
@@ -428,17 +613,40 @@ function buildModel(rawData, includePrivateInTop, nowMs) {
             nameById[e.id] = e.name || e.id;
     }
 
-    const normalized = rawData.efforts.map(e => normalizeEffort(e, nameById, now));
+    const normalized = toArray(rawData.efforts)
+        .filter(e => e && typeof e === "object")
+        .map(e => normalizeEffort(e, nameById, now, opts.labByEffortId || null));
     normalized.sort(compareEfforts);
 
-    const raceItems = withRanks(normalized.filter(e => e.tier === "tracked" && !e.isPrivate && !e.nuked));
-    const allTrackedItems = withRanks(normalized.filter(e => e.tier === "tracked"));
-    const watchlistItems = withRanks(normalized.filter(e => e.tier === "watchlist"));
+    const fullRace = withRanks(normalized.filter(e => e.tier === "tracked" && ((!e.isPrivate && !e.nuked) || e.nukedShow)));
+    for (let i = 0; i < fullRace.length; i++)
+        fullRace[i].overallRank = fullRace[i].rank;
 
-    const activeTracked = allTrackedItems.filter(e => !e.nuked);
-    const topPublic = raceItems.length > 0 ? raceItems[0] : null;
+    let raceItems = fullRace;
+    if (gpuFilter) {
+        raceItems = withRanks(fullRace.filter(e => e.gpus.indexOf(gpuFilter) !== -1));
+    }
+    raceItems = sortedBy(raceItems, sortKey);
+
+    const availableRaceGpus = GPU_BRANDS.filter(g => normalized.some(e => e.tier === "tracked" && !e.nuked && !e.isPrivate && e.gpus.indexOf(g) !== -1));
+
+    const privateItems = normalized
+        .filter(e => e.tier === "tracked" && !e.nuked && e.isPrivate)
+        .map(e => Object.assign({}, e, { rank: 0 }));
+
+    const allTrackedItems = sortedBy(withRanks(normalized.filter(e => e.tier === "tracked")), sortKey);
+    const watchlistItems = sortedBy(withRanks(normalized.filter(e => e.tier === "watchlist")), sortKey);
+
+    const activeTracked = withRanks(normalized.filter(e => e.tier === "tracked" && !e.nuked));
+    const publicActive = fullRace.filter(e => !e.nuked);
+    const topPublic = publicActive.length > 0 ? publicActive[0] : null;
     const topOverall = activeTracked.length > 0 ? activeTracked[0] : null;
     const barLeader = includePrivateInTop ? (topOverall || topPublic) : (topPublic || topOverall);
+
+    const counted = normalized
+        .filter(e => e.tier === "tracked" && (!e.nuked || e.nukedKeepScore))
+        .sort(compareByScore);
+    const headline = trackerHeadline(counted);
 
     return {
         valid: true,
@@ -446,10 +654,761 @@ function buildModel(rawData, includePrivateInTop, nowMs) {
         raceItems: raceItems,
         allTrackedItems: allTrackedItems,
         watchlistItems: watchlistItems,
+        privateItems: privateItems,
+        availableRaceGpus: availableRaceGpus,
+        gpuFilter: gpuFilter,
+        sort: sortKey,
         topPublic: topPublic,
         topOverall: topOverall,
+        headlineLeader: headline ? headline.leader : null,
+        headline: headline,
         barLeader: barLeader,
         updatedIso: String(rawData.updated || ""),
         updatedAgo: formatAgo(rawData.updated, now)
+    };
+}
+
+function parseTeamBars(rawTeamBars) {
+    if (!isList(rawTeamBars) || rawTeamBars.length === 0)
+        return [];
+    const weightOf = p => Math.max(0, Number(p.weight) || 0);
+    const hasTarget = p => Number(p.target) > 0;
+    const partValue = p => clamp01(hasTarget(p) ? (Number(p.current) || 0) / Number(p.target) : p.value);
+    const out = [];
+    for (let i = 0; i < rawTeamBars.length; i++) {
+        const tm = rawTeamBars[i];
+        if (!tm || typeof tm !== "object" || !tm.name || !isList(tm.parts) || tm.parts.length === 0)
+            continue;
+        const parts = toArray(tm.parts).filter(p => p && typeof p === "object");
+        const total = parts.reduce((s, p) => s + weightOf(p), 0);
+        const score = total > 0 ? round1(parts.reduce((s, p) => s + partValue(p) * weightOf(p), 0) / total * 100) : 0;
+        out.push({
+            id: String(tm.id || tm.name),
+            name: String(tm.name),
+            summary: tm.summary ? String(tm.summary) : "",
+            score: score,
+            scoreText: formatScore(score),
+            fraction: score / 100,
+            updatedAt: tm.updatedAt ? String(tm.updatedAt) : "",
+            later: tm.later ? String(tm.later) : "",
+            access: tm.access ? String(tm.access) : "",
+            isPrivate: !!tm.access,
+            goals: isList(tm.goals) ? toArray(tm.goals).map(String) : [],
+            parts: parts.map(p => {
+                const v = partValue(p);
+                const unit = p.unit ? " " + String(p.unit) : "";
+                return {
+                    label: String(p.label || ""),
+                    fraction: v,
+                    weightPct: total > 0 ? Math.round(weightOf(p) / total * 100) : 0,
+                    shownValue: hasTarget(p)
+                        ? (round1(p.current) + " / " + round1(p.target) + unit)
+                        : (round1(v * 100) + "%"),
+                    note: p.note ? String(p.note) : ""
+                };
+            })
+        });
+    }
+    return out;
+}
+
+function labRtLabel(rt) {
+    if (rt === "on")
+        return "RT on";
+    if (rt === "off")
+        return "RT off";
+    return "";
+}
+
+function labModeView(b, mode) {
+    const modes = b.modes && typeof b.modes === "object" ? b.modes : {};
+    const m = modes[mode] && typeof modes[mode] === "object" ? modes[mode] : null;
+    if (b.rt === mode) {
+        const testers = m && m.testers !== null && m.testers !== undefined ? m.testers : b.testers;
+        return Object.assign({}, b, { testers: Number(testers) || 0 });
+    }
+    if (!m || !(Number(m.testers) > 0))
+        return null;
+    if (m.lab)
+        return Object.assign({}, b, m, { rt: mode, testers: Number(m.testers) || 0 });
+    const score = Number(m.score);
+    const playable = score >= LAB_LADDER_SHARE;
+    return Object.assign({}, b, {
+        rt: mode,
+        shortView: true,
+        testers: Number(m.testers) || 0,
+        reports: Number(m.reports) || 0,
+        withEvidence: null,
+        byVendor: {},
+        burst: false,
+        fpsRange: null,
+        need: null,
+        memoryAtLeast: null,
+        worksShare: m.worksShare,
+        crashesPerHour: m.crashesPerHour,
+        gta: { fps: m.fps, render: m.render },
+        lab: { score: m.score, reached: playable ? "playable" : null, playable: playable, tracks: {} }
+    });
+}
+
+function labViewScore(v) {
+    return v && v.lab ? finiteOrNull(v.lab.score) : null;
+}
+
+function compareLabViews(a, b) {
+    const sa = labViewScore(a) || 0;
+    const sb = labViewScore(b) || 0;
+    if (sb !== sa)
+        return sb - sa;
+    if (b.testers !== a.testers)
+        return b.testers - a.testers;
+    return String(a.name).localeCompare(String(b.name));
+}
+
+function labItemFps(item) {
+    return item.hasFps ? item.fps : -1;
+}
+
+const LAB_SORTS = {
+    score: (a, b) => a.rank - b.rank,
+    testers: (a, b) => (b.testers - a.testers) || (a.rank - b.rank),
+    fps: (a, b) => (labItemFps(b) - labItemFps(a)) || (a.rank - b.rank)
+};
+
+function compareWaitingViews(a, b) {
+    if ((b.testers || 0) !== (a.testers || 0))
+        return (b.testers || 0) - (a.testers || 0);
+    return compareLabViews(a, b);
+}
+
+function labViews(builds, mode) {
+    const ranked = [];
+    const waiting = [];
+    const candidates = mode ? [mode] : LAB_MODES;
+    for (let i = 0; i < builds.length; i++) {
+        const b = builds[i];
+        const views = candidates.map(m => labModeView(b, m)).filter(v => v && labViewScore(v) !== null);
+        const qualified = views.filter(v => v.testers >= LAB_MIN_TESTERS).sort(compareLabViews);
+        if (qualified.length > 0) {
+            ranked.push({ view: qualified[0], qualified: true, provisional: null });
+            continue;
+        }
+        const bestWaiting = views.length > 0 ? views.slice().sort(compareWaitingViews)[0] : null;
+        const base = bestWaiting || Object.assign({}, b, {
+            rt: mode || "",
+            testers: 0,
+            lab: null,
+            gta: {},
+            byVendor: {},
+            fpsRange: null,
+            need: null,
+            memoryAtLeast: null,
+            worksShare: null,
+            crashesPerHour: null
+        });
+        waiting.push({ view: base, qualified: false, provisional: bestWaiting });
+    }
+    ranked.sort((x, y) => compareLabViews(x.view, y.view));
+    waiting.sort((x, y) => (y.view.testers - x.view.testers) || String(x.view.name).localeCompare(String(y.view.name)));
+    return { ranked: ranked, waiting: waiting };
+}
+
+function labFurthestStep(gta) {
+    const g = gta || {};
+    for (let i = LAB_LADDER_STEPS.length - 1; i >= 0; i--) {
+        if ((Number(g[LAB_LADDER_STEPS[i]]) || 0) >= 1)
+            return LAB_LADDER_STEPS[i];
+    }
+    return "";
+}
+
+function labNeedsText(n) {
+    const count = Number(n) || 0;
+    return count > 0 ? ("Needs " + plural(count, "report", "reports")) : "—";
+}
+
+function labMemoryText(gta, atLeast) {
+    const g = gta || {};
+    const a = atLeast || {};
+    const parts = [];
+    const vram = finiteOrNull(g.vramGb);
+    const ram = finiteOrNull(g.ramGb);
+    if (vram !== null)
+        parts.push((a.vram ? "Over " : "") + round1(vram) + " GB VRAM");
+    if (ram !== null)
+        parts.push((a.ram ? "Over " : "") + round1(ram) + " GB RAM");
+    return parts.join(" · ");
+}
+
+function labRenderCountedNote(tk) {
+    const render = finiteOrNull(tk.render);
+    const counted = finiteOrNull(tk.renderCounted);
+    if (render === null || counted === null || counted >= render - 0.005)
+        return "";
+    return "Counts " + formatPercent(counted) + " below " + LAB_FIDELITY_FULL_FPS + " FPS";
+}
+
+function labTracks(v) {
+    const g = v.gta || {};
+    const lab = v.lab || {};
+    const tk = lab.tracks || {};
+    const need = v.need || {};
+    const on = lab.playable === true && !v.shortView;
+    const fps = finiteOrNull(g.fps);
+    const render = finiteOrNull(g.render);
+    const range = isList(v.fpsRange) && v.fpsRange.length === 2 ? v.fpsRange : null;
+    const memText = labMemoryText(g, v.memoryAtLeast);
+    const counted = tk.renderCounted !== null && tk.renderCounted !== undefined ? tk.renderCounted : tk.render;
+    const rows = [
+        {
+            key: "perf",
+            label: "Frame rate",
+            fraction: on ? clamp01(tk.perf) : 0,
+            valueText: fps !== null
+                ? (formatFps(fps) + " FPS" + (range ? " (" + formatFps(range[0]) + "–" + formatFps(range[1]) + ")" : ""))
+                : "—",
+            subText: "",
+            needText: on && fps === null ? labNeedsText(need.perf) : ""
+        },
+        {
+            key: "render",
+            label: "Graphical fidelity",
+            fraction: on ? clamp01(counted) : 0,
+            valueText: render !== null ? formatPercent(render) : "—",
+            subText: labRenderCountedNote(tk),
+            needText: on && render === null ? labNeedsText(need.render) : ""
+        },
+        {
+            key: "memory",
+            label: "Memory use",
+            fraction: on ? clamp01(tk.memory) : 0,
+            valueText: memText.length > 0 ? memText : "—",
+            subText: "",
+            needText: on && memText.length === 0 ? labNeedsText(need.memory) : ""
+        }
+    ];
+    for (let i = 0; i < rows.length; i++) {
+        rows[i].locked = !on;
+        if (!on) {
+            rows[i].valueText = "—";
+            rows[i].needText = "";
+        }
+    }
+    return rows;
+}
+
+function labVendorChips(byVendor) {
+    if (!byVendor || typeof byVendor !== "object")
+        return [];
+    const chips = [];
+    const keys = Object.keys(byVendor);
+    for (let i = 0; i < keys.length; i++) {
+        const brand = keys[i];
+        const x = byVendor[brand];
+        if (GPU_BRANDS.indexOf(brand) === -1 || !x || !(Number(x.reports) > 0))
+            continue;
+        const fps = finiteOrNull(x.fps);
+        chips.push({
+            brand: brand,
+            reports: Number(x.reports),
+            fps: fps,
+            fpsText: fps !== null ? formatFps(fps) + " FPS" : "",
+            label: brand + (fps !== null ? " · " + formatFps(fps) + " FPS" : "")
+        });
+    }
+    chips.sort((a, b) => b.reports - a.reports);
+    return chips;
+}
+
+function labFeatures(features) {
+    if (!features || typeof features !== "object")
+        return [];
+    return LAB_FEATURES.map(f => {
+        const score = finiteOrNull(features[f.key]);
+        return {
+            key: f.key,
+            label: f.label,
+            score: score,
+            scoreText: score !== null ? formatPercent(score) : "—",
+            weight: f.w
+        };
+    });
+}
+
+function labModeSummaries(b) {
+    const modes = b.modes && typeof b.modes === "object" ? b.modes : {};
+    return LAB_MODES.map(mode => {
+        let src = modes[mode] && typeof modes[mode] === "object" ? modes[mode] : null;
+        if (!src && b.rt === mode && b.lab) {
+            src = {
+                score: b.lab.score,
+                testers: b.testers,
+                fps: b.gta ? b.gta.fps : null,
+                render: b.gta ? b.gta.render : null,
+                worksShare: b.worksShare,
+                crashesPerHour: b.crashesPerHour
+            };
+        }
+        const testers = src ? (Number(src.testers) || 0) : 0;
+        const score = src ? finiteOrNull(src.lab && src.lab.score !== undefined ? src.lab.score : src.score) : null;
+        const fps = src ? finiteOrNull(src.fps !== undefined ? src.fps : (src.gta ? src.gta.fps : null)) : null;
+        const render = src ? finiteOrNull(src.render !== undefined ? src.render : (src.gta ? src.gta.render : null)) : null;
+        const works = src ? finiteOrNull(src.worksShare) : null;
+        const crashes = src ? finiteOrNull(src.crashesPerHour) : null;
+        const hasData = testers > 0 && score !== null;
+        return {
+            mode: mode,
+            label: labRtLabel(mode),
+            hasData: hasData,
+            qualified: hasData && testers >= LAB_MIN_TESTERS,
+            isMain: b.rt === mode,
+            score: score,
+            scoreText: score !== null ? formatScore(score) : "—",
+            testers: testers,
+            testersText: plural(testers, "tester", "testers"),
+            fps: fps,
+            fpsText: fps !== null && fps > 0 ? formatFps(fps) + " FPS" : "—",
+            renderText: render !== null ? formatPercent(render) : "—",
+            worksShareText: works !== null ? formatPercent(works) : "—",
+            crashesText: crashes !== null ? (round1(crashes) + " / h") : "—"
+        };
+    });
+}
+
+function normalizeLabApiBuilds(apiBuildsRaw) {
+    let list = [];
+    let needed = 5;
+    if (isList(apiBuildsRaw)) {
+        list = toArray(apiBuildsRaw);
+    } else if (apiBuildsRaw && typeof apiBuildsRaw === "object") {
+        if (isList(apiBuildsRaw.builds))
+            list = toArray(apiBuildsRaw.builds);
+        if (Number(apiBuildsRaw.endorsementsNeeded) > 0)
+            needed = Number(apiBuildsRaw.endorsementsNeeded);
+    }
+    const byId = {};
+    const items = [];
+    for (let i = 0; i < list.length; i++) {
+        const x = list[i];
+        if (!x || typeof x !== "object" || !x.id)
+            continue;
+        const meta = {
+            id: String(x.id),
+            name: String(x.name || x.id),
+            repo: typeof x.repo === "string" ? x.repo : "",
+            source: typeof x.source === "string" ? x.source : "",
+            effortId: String(x.effortId || x.effort_id || ""),
+            status: String(x.status || ""),
+            endorsements: Number(x.endorsements) || 0,
+            testers: Number(x.testers) || 0,
+            createdAtMs: parseMs(x.createdAt !== undefined ? x.createdAt : x.created_at),
+            testingAtMs: parseMs(x.testingAt !== undefined ? x.testingAt : x.testing_at)
+        };
+        byId[meta.id] = meta;
+        items.push(meta);
+    }
+    return { byId: byId, items: items, endorsementsNeeded: needed };
+}
+
+function labBuildUrls(id) {
+    const hash = encodeURIComponent(id);
+    return {
+        statsUrl: PORTWATCH_SITE + "/lab/#stats/" + hash,
+        reportUrl: PORTWATCH_SITE + "/lab/#report/" + hash
+    };
+}
+
+function normalizeLabItem(entry, ctx) {
+    const v = entry.view;
+    const id = String(v.id);
+    const meta = ctx.apiById[id] || null;
+    const repoRaw = (typeof v.repo === "string" && v.repo) ? v.repo : (meta ? meta.repo : "");
+    const openUrl = safeGitHubUrl(repoRaw, "");
+    const isPriv = openUrl.length === 0;
+    const effortId = String(v.effortId || (meta ? meta.effortId : "") || "");
+    const source = meta && meta.source ? meta.source : (typeof v.source === "string" ? v.source : "");
+    const effort = effortId && ctx.effortById[effortId] ? ctx.effortById[effortId] : null;
+    let siteScore = finiteOrNull(v.siteScore);
+    if (siteScore === null && effort)
+        siteScore = scoreEffort(effort).score;
+    const lab = v.lab || {};
+    const qualified = entry.qualified;
+    const score = qualified ? finiteOrNull(lab.score) : null;
+    const prov = entry.provisional;
+    const provScore = !qualified && prov ? labViewScore(prov) : null;
+    const provTesters = prov ? (Number(prov.testers) || 0) : 0;
+    const g = v.gta || {};
+    const fpsRaw = finiteOrNull(g.fps);
+    const fps = fpsRaw !== null ? fpsRaw : 0;
+    const reached = qualified || prov ? (lab.reached ? String(lab.reached) : "") : "";
+    const furthest = qualified || prov ? labFurthestStep(g) : "";
+    const tk = lab.tracks || {};
+    const works = finiteOrNull(v.worksShare);
+    const crashes = finiteOrNull(v.crashesPerHour);
+    const testers = Number(v.testers) || 0;
+    const urls = labBuildUrls(id);
+    const rt = v.rt === "on" || v.rt === "off" ? v.rt : "";
+    const range = isList(v.fpsRange) && v.fpsRange.length === 2 ? v.fpsRange : null;
+    const gtaSteps = {};
+    for (let i = 0; i < LAB_LADDER_STEPS.length; i++) {
+        const key = LAB_LADDER_STEPS[i];
+        gtaSteps[key] = ladderValue(g[key]);
+    }
+    return {
+        id: id,
+        name: String(v.name || id),
+        repo: isPriv ? "" : repoRaw,
+        displayRepo: isPriv ? (source.length > 0 ? "Team build · no public code" : "No public code") : repoRaw,
+        openUrl: openUrl,
+        isGitHubLink: !isPriv,
+        isPrivate: isPriv,
+        isTeamBuild: isPriv && (source.length > 0 || !effortId),
+        source: source,
+        apiRepo: meta ? meta.repo : "",
+        apiStatus: meta ? meta.status : "",
+        endorsements: meta ? meta.endorsements : 0,
+        liveTesters: meta ? meta.testers : 0,
+        createdAtMs: meta ? meta.createdAtMs : 0,
+        testingAtMs: meta ? meta.testingAtMs : 0,
+        effortId: effortId,
+        effortName: effort ? String(effort.name || effortId) : "",
+        siteScore: siteScore,
+        siteScoreText: siteScore !== null ? formatScore(siteScore) : "",
+        rt: rt,
+        rtLabel: labRtLabel(rt),
+        shortView: v.shortView === true,
+        qualified: qualified,
+        minTesters: LAB_MIN_TESTERS,
+        rank: 0,
+        testers: testers,
+        totalTesters: Number(entry.totalTesters) || testers,
+        reports: Number(v.reports) || 0,
+        withEvidence: Number(v.withEvidence) || 0,
+        testersNeeded: Math.max(0, LAB_MIN_TESTERS - testers),
+        testerFraction: clamp01(testers / LAB_MIN_TESTERS),
+        testersText: qualified ? plural(testers, "tester", "testers") : (testers + " of " + LAB_MIN_TESTERS + " testers"),
+        hasScore: score !== null,
+        score: score !== null ? score : 0,
+        scoreText: score !== null ? formatScore(score) : "—",
+        fraction: score !== null ? clamp01(score / 100) : 0,
+        provisionalScore: provScore,
+        provisionalScoreText: provScore !== null ? formatScore(provScore) : "",
+        provisionalNote: provScore !== null ? ("provisional · " + provTesters + "/" + LAB_MIN_TESTERS) : "",
+        reached: reached,
+        reachedLabel: reached ? milestoneLabel(reached) : "",
+        playable: lab.playable === true,
+        furthestStep: furthest,
+        furthestStepLabel: furthest ? milestoneLabel(furthest) : "",
+        gta: gtaSteps,
+        fps: fps,
+        hasFps: fps > 0,
+        fpsText: fps > 0 ? formatFps(fps) + " FPS" : "—",
+        fpsShort: fpsShortText(fps),
+        fpsRangeText: range ? (formatFps(range[0]) + "–" + formatFps(range[1])) : "",
+        render: finiteOrNull(g.render),
+        renderText: finiteOrNull(g.render) !== null ? formatPercent(g.render) : "—",
+        renderCountedNote: labRenderCountedNote(tk),
+        worksShare: works,
+        worksShareText: works !== null ? formatPercent(works) : "—",
+        crashesPerHour: crashes,
+        crashesText: crashes !== null ? (round1(crashes) + " crashes / h") : "—",
+        burst: v.burst === true,
+        tracks: labTracks(v),
+        vendorChips: labVendorChips(v.byVendor),
+        features: labFeatures(v.features),
+        modes: labModeSummaries(ctx.rawById[id] || v),
+        statsUrl: urls.statsUrl,
+        reportUrl: urls.reportUrl
+    };
+}
+
+function emptyLabModel(rtMode, sortKey, endorsementsNeeded) {
+    return {
+        valid: false,
+        updatedIso: "",
+        updatedAgo: "",
+        note: "",
+        reference: "",
+        totals: { testers: 0, reports: 0 },
+        rtMode: rtMode,
+        sort: sortKey,
+        minTesters: LAB_MIN_TESTERS,
+        endorsementsNeeded: endorsementsNeeded,
+        rankedItems: [],
+        waitingItems: [],
+        nominatedItems: [],
+        teamBuildItems: [],
+        byEffortId: {},
+        headline: {
+            leader: null,
+            score: 0,
+            scoreText: "—",
+            furthestKey: "",
+            furthestLabel: "",
+            top3Average: 0,
+            top3Text: "—",
+            top3AvgText: "—",
+            totalTesters: 0,
+            rankedCount: 0,
+            answer: "Not yet"
+        }
+    };
+}
+
+function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) {
+    const opts = options || {};
+    const rtMode = opts.rtMode === "on" || opts.rtMode === "off" ? opts.rtMode : "";
+    const sortKey = LAB_SORTS[opts.sort] ? opts.sort : "score";
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const api = normalizeLabApiBuilds(apiBuildsRaw);
+
+    const effortById = {};
+    if (trackerRaw && isList(trackerRaw.efforts)) {
+        for (let i = 0; i < trackerRaw.efforts.length; i++) {
+            const e = trackerRaw.efforts[i];
+            if (e && e.id)
+                effortById[e.id] = e;
+        }
+    }
+
+    const nominatedItems = api.items
+        .filter(x => x.status === "nominated")
+        .map(x => {
+            const urls = labBuildUrls(x.id);
+            return {
+                id: x.id,
+                name: x.name,
+                repo: safeGitHubUrl(x.repo, "").length > 0 ? x.repo : "",
+                openUrl: safeGitHubUrl(x.repo, ""),
+                source: x.source,
+                endorsements: x.endorsements,
+                endorsementsNeeded: api.endorsementsNeeded,
+                endorsementsText: x.endorsements + " / " + api.endorsementsNeeded + " endorsements",
+                progressFraction: clamp01(x.endorsements / api.endorsementsNeeded),
+                testers: x.testers,
+                createdAtMs: x.createdAtMs,
+                nominatedAgo: x.createdAtMs > 0 ? formatAgo(x.createdAtMs, now) : "",
+                statsUrl: urls.statsUrl,
+                reportUrl: urls.reportUrl
+            };
+        })
+        .sort((a, b) => (b.endorsements - a.endorsements) || (b.createdAtMs - a.createdAtMs) || a.name.localeCompare(b.name));
+
+    if (!communityData || typeof communityData !== "object" || !communityData.builds || typeof communityData.builds !== "object") {
+        const empty = emptyLabModel(rtMode, sortKey, api.endorsementsNeeded);
+        empty.nominatedItems = nominatedItems;
+        return empty;
+    }
+
+    const rawById = {};
+    const builds = [];
+    const ids = Object.keys(communityData.builds);
+    for (let i = 0; i < ids.length; i++) {
+        const raw = communityData.builds[ids[i]];
+        if (!raw || typeof raw !== "object")
+            continue;
+        if ((raw.status || "testing") !== "testing")
+            continue;
+        const b = Object.assign({}, raw, { id: ids[i], name: raw.name || ids[i], testers: Number(raw.testers) || 0 });
+        rawById[ids[i]] = b;
+        builds.push(b);
+    }
+
+    const ctx = { apiById: api.byId, effortById: effortById, rawById: rawById };
+    const normalizeAll = (list) => list.map(entry => normalizeLabItem(
+        Object.assign({}, entry, { totalTesters: rawById[entry.view.id] ? rawById[entry.view.id].testers : 0 }), ctx));
+
+    const best = labViews(builds, "");
+    const bestRanked = normalizeAll(best.ranked);
+    for (let i = 0; i < bestRanked.length; i++)
+        bestRanked[i].rank = i + 1;
+    const bestWaiting = normalizeAll(best.waiting);
+
+    let rankedItems = bestRanked;
+    let waitingItems = bestWaiting;
+    if (rtMode) {
+        const filtered = labViews(builds, rtMode);
+        rankedItems = normalizeAll(filtered.ranked);
+        for (let i = 0; i < rankedItems.length; i++)
+            rankedItems[i].rank = i + 1;
+        waitingItems = normalizeAll(filtered.waiting);
+    }
+    if (sortKey !== "score")
+        rankedItems = rankedItems.slice().sort(LAB_SORTS[sortKey]);
+
+    const allBest = bestRanked.concat(bestWaiting);
+    const teamBuildItems = allBest.filter(item => item.isTeamBuild);
+    const byEffortId = {};
+    for (let i = 0; i < allBest.length; i++) {
+        const item = allBest[i];
+        if (!item.effortId)
+            continue;
+        byEffortId[item.effortId] = {
+            id: item.id,
+            name: item.name,
+            score: item.hasScore ? item.score : null,
+            scoreText: item.hasScore ? item.scoreText : "",
+            rt: item.rt,
+            rtLabel: item.rtLabel,
+            testers: item.testers,
+            qualified: item.qualified
+        };
+    }
+
+    const leader = bestRanked.length > 0 ? bestRanked[0] : null;
+    let furthestIdx = -1;
+    for (let i = 0; i < bestRanked.length; i++) {
+        const idx = MILESTONES.findIndex(m => m.key === bestRanked[i].reached);
+        if (idx > furthestIdx)
+            furthestIdx = idx;
+    }
+    const furthest = furthestIdx >= 0 ? MILESTONES[furthestIdx] : null;
+    const top3 = bestRanked.slice(0, 3);
+    const top3Average = top3.length > 0 ? round1(top3.reduce((s, b) => s + b.score, 0) / top3.length) : 0;
+    const leaderScore = leader ? leader.score : 0;
+    const totals = communityData.totals || {};
+
+    return {
+        valid: true,
+        updatedIso: String(communityData.updated || ""),
+        updatedAgo: formatAgo(communityData.updated, now),
+        note: communityData.note ? String(communityData.note) : "",
+        reference: communityData.reference ? String(communityData.reference) : "",
+        totals: { testers: Number(totals.testers) || 0, reports: Number(totals.reports) || 0 },
+        rtMode: rtMode,
+        sort: sortKey,
+        minTesters: LAB_MIN_TESTERS,
+        endorsementsNeeded: api.endorsementsNeeded,
+        rankedItems: rankedItems,
+        waitingItems: waitingItems,
+        nominatedItems: nominatedItems,
+        teamBuildItems: teamBuildItems,
+        byEffortId: byEffortId,
+        headline: {
+            leader: leader,
+            score: leaderScore,
+            scoreText: leader ? leader.scoreText : "—",
+            furthestKey: furthest ? furthest.key : "",
+            furthestLabel: furthest ? furthest.label : "",
+            top3Average: top3Average,
+            top3Text: top3.length > 0 ? formatScore(top3Average) : "—",
+            top3AvgText: top3.length > 0 ? formatScore(top3Average) : "—",
+            totalTesters: Number(totals.testers) || 0,
+            rankedCount: bestRanked.length,
+            answer: headlineAnswer(furthest ? furthest.key : "", leaderScore)
+        }
+    };
+}
+
+function exeStatusLabel(status) {
+    if (status === "released")
+        return "Released";
+    if (status === "expected")
+        return "Expected";
+    return status ? String(status) : "";
+}
+
+function buildActivityModel(trackerRaw, labModel, nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const raw = trackerRaw && typeof trackerRaw === "object" ? trackerRaw : {};
+    const exeRaw = raw.exe && typeof raw.exe === "object" ? raw.exe : null;
+    const exe = exeRaw ? {
+        status: String(exeRaw.status || ""),
+        statusLabel: exeStatusLabel(exeRaw.status),
+        released: exeRaw.status === "released",
+        expected: exeRaw.expected ? String(exeRaw.expected) : "",
+        expectedAt: exeRaw.expectedAt ? String(exeRaw.expectedAt) : "",
+        releasedAt: exeRaw.releasedAt ? String(exeRaw.releasedAt) : "",
+        releasedAgo: formatAgo(exeRaw.releasedAt, now),
+        by: exeRaw.by ? String(exeRaw.by) : "",
+        note: exeRaw.note ? String(exeRaw.note) : "",
+        sourceUrl: safeHttpsUrl(exeRaw.source)
+    } : null;
+
+    const changesRaw = isList(raw.changes) ? toArray(raw.changes).filter(c => c && typeof c === "object" && c.text) : [];
+    const changes = changesRaw.slice().reverse().slice(0, 15).map(c => ({
+        date: c.date ? String(c.date) : "",
+        kind: c.kind ? String(c.kind) : "",
+        text: String(c.text)
+    }));
+
+    const newsRaw = isList(raw.news) ? toArray(raw.news).filter(n => n && typeof n === "object" && n.title) : [];
+    const news = newsRaw
+        .map(n => ({ n: n, at: parseMs(n.publishedAt || n.date) }))
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 10)
+        .map(x => {
+            const n = x.n;
+            const when = n.publishedAt || n.date;
+            return {
+                id: String(n.id || ""),
+                title: String(n.title),
+                dek: n.dek ? String(n.dek) : "",
+                category: n.category ? String(n.category) : "",
+                date: n.date ? String(n.date) : "",
+                publishedAtMs: x.at,
+                whenText: formatAgo(when, now) || (n.date ? String(n.date) : ""),
+                openUrl: safeNewsUrl(n.id)
+            };
+        });
+
+    return {
+        valid: !!trackerRaw && typeof trackerRaw === "object",
+        teamBars: parseTeamBars(raw.teamBars),
+        teamBuilds: labModel && isList(labModel.teamBuildItems) ? toArray(labModel.teamBuildItems) : [],
+        exe: exe,
+        changes: changes,
+        news: news
+    };
+}
+
+function labBarLeader(item) {
+    return {
+        source: "lab",
+        id: item.id,
+        name: item.name,
+        displayRepo: item.displayRepo,
+        openUrl: item.openUrl,
+        isGitHubLink: item.isGitHubLink,
+        score: item.score,
+        scoreText: item.scoreText,
+        playable: item.playable,
+        hasFps: item.hasFps,
+        fps: item.fps,
+        fpsText: item.fpsText,
+        fpsShort: item.fpsShort,
+        rt: item.rt,
+        rtLabel: item.rtLabel,
+        testers: item.testers,
+        reachedLabel: item.reachedLabel
+    };
+}
+
+function buildDashboardModel(trackerRaw, communityRaw, apiBuildsRaw, options, nowMs) {
+    const opts = options || {};
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const topBarSource = opts.topBarSource === "tracker" ? "tracker" : "lab";
+    const lab = buildLabModel(communityRaw, apiBuildsRaw, trackerRaw, { rtMode: opts.labRtMode, sort: opts.labSort }, now);
+    const tracker = buildModel(trackerRaw, !!opts.includePrivateInTop, now, {
+        gpuFilter: opts.gpuFilter,
+        sort: opts.trackerSort,
+        labByEffortId: lab.byEffortId
+    });
+    const activity = buildActivityModel(trackerRaw, lab, now);
+
+    let barLeader = null;
+    if (topBarSource !== "tracker" && lab.valid && lab.headline.leader)
+        barLeader = labBarLeader(lab.headline.leader);
+    else if (tracker.barLeader)
+        barLeader = Object.assign({}, tracker.barLeader, { source: "tracker" });
+
+    return {
+        valid: lab.valid || tracker.valid,
+        topBarSource: topBarSource,
+        barSource: barLeader ? barLeader.source : "",
+        barLeader: barLeader,
+        lab: lab,
+        tracker: tracker,
+        activity: activity
     };
 }

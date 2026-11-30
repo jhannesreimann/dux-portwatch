@@ -11,10 +11,19 @@ Item {
     property string activeFilter: "race"
     property bool isLoading: false
     property string errorText: ""
+    property string activeGpu: ""
+    property string activeSort: "score"
+    property bool popoutVisible: true
 
     signal effortSelected(string effortId)
     signal filterChanged(string nextFilter)
     signal retryRequested
+    signal gpuChanged(string nextGpu)
+    signal sortChanged(string nextSort)
+
+    readonly property var gpuOptions: (modelDataObj && modelDataObj.availableRaceGpus) || []
+    readonly property string sortLabel: activeSort === "stars" ? "Stars" : (activeSort === "active" ? "Active" : "Score")
+    readonly property string nextSort: activeSort === "score" ? "stars" : (activeSort === "stars" ? "active" : "score")
 
     readonly property var currentItems: {
         if (!modelDataObj || !modelDataObj.valid)
@@ -59,11 +68,55 @@ Item {
 
         StyledText {
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - Theme.spacingS * 2)
             text: chip.modelData.label
             font.pixelSize: Theme.fontSizeSmall
             font.weight: chip.selected ? Theme.fontWeightMedium : Font.Normal
             color: chip.selected ? Theme.onSelectedContainer : Theme.onSurfaceVariant
+            horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
+        }
+    }
+
+    component OptionChip: StyledRect {
+        id: optChip
+        property string label: ""
+        property bool selected: false
+        property string iconName: ""
+        signal clicked
+
+        width: optRow.implicitWidth + Theme.spacingM * 2
+        height: Theme.buttonHeightXS
+        radius: Theme.fullRadius(width, height)
+        color: optChip.selected ? Theme.selectedContainer : Theme.chipSurface
+        border.width: Theme.outlineWidth
+        border.color: optChip.selected ? Theme.withAlpha(Theme.primary, 0.45) : Theme.outlineVariant
+
+        StateLayer {
+            anchors.fill: parent
+            onClicked: optChip.clicked()
+        }
+
+        Row {
+            id: optRow
+            anchors.centerIn: parent
+            spacing: Theme.spacingXS
+
+            DIcon {
+                visible: optChip.iconName.length > 0
+                name: optChip.iconName
+                size: Theme.iconSizeSmall
+                color: Theme.onSurfaceVariant
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            StyledText {
+                text: optChip.label
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: optChip.selected ? Theme.fontWeightMedium : Font.Normal
+                color: optChip.selected ? Theme.onSelectedContainer : Theme.onSurfaceVariant
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
     }
 
@@ -74,11 +127,13 @@ Item {
 
         readonly property var effort: modelData
         readonly property bool isTop: effort.rank === 1 && !effort.nuked
+        readonly property bool showOverall: !effort.nuked && (effort.overallRank || 0) > 0 && root.activeGpu.length > 0 && effort.overallRank !== effort.rank
         readonly property color barAccent: effort.nuked
             ? Theme.error
             : (effort.playable ? Theme.primary : Theme.secondary)
 
         width: listColumn.width
+        opacity: effort.nuked ? 0.72 : 1.0
         height: rowInner.implicitHeight + Theme.spacingS * 2 + Theme.spacingXS
         radius: Theme.cornerRadiusM
         color: isTop ? Theme.withAlpha(Theme.primaryContainer, 0.38) : Theme.chipSurface
@@ -189,6 +244,7 @@ Item {
                         text: (rowCard.effort.isPrivate ? "Private build" : rowCard.effort.repo)
                             + " • " + rowCard.effort.reachedLabel
                             + (rowCard.effort.gpuText ? (" • " + rowCard.effort.gpuText) : "")
+                        + (rowCard.showOverall ? (" • Overall #" + rowCard.effort.overallRank) : "")
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.onSurfaceVariant
                         elide: Text.ElideRight
@@ -215,6 +271,24 @@ Item {
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: Theme.primary
+                        }
+                    }
+
+                    Rectangle {
+                        visible: (rowCard.effort.labScoreText || "").length > 0
+                        width: labPillText.implicitWidth + Theme.spacingS
+                        height: Math.max(Theme.iconSizeMedium, labPillText.implicitHeight + Theme.spacingXXS * 2)
+                        radius: Theme.cornerRadiusS
+                        color: Theme.secondaryContainer
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        StyledText {
+                            id: labPillText
+                            anchors.centerIn: parent
+                            text: "Lab " + (rowCard.effort.labScoreText || "")
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Theme.fontWeightMedium
+                            color: Theme.onSecondaryContainer
                         }
                     }
 
@@ -409,6 +483,37 @@ Item {
             }
         }
 
+        Flow {
+            id: optionsFlow
+            visible: root.allCount + root.watchlistCount > 0
+            width: parent.width
+            spacing: Theme.spacingXS
+
+            OptionChip {
+                visible: root.activeFilter === "race" && root.gpuOptions.length > 0
+                label: "All GPUs"
+                selected: root.activeGpu === ""
+                onClicked: root.gpuChanged("")
+            }
+
+            Repeater {
+                model: root.activeFilter === "race" ? root.gpuOptions : []
+
+                delegate: OptionChip {
+                    required property string modelData
+                    label: modelData
+                    selected: root.activeGpu === modelData
+                    onClicked: root.gpuChanged(modelData)
+                }
+            }
+
+            OptionChip {
+                label: "Sort: " + root.sortLabel
+                iconName: "sort"
+                onClicked: root.sortChanged(root.nextSort)
+            }
+        }
+
         StyledRect {
             visible: root.errorText.length > 0
             width: parent.width
@@ -465,7 +570,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     size: Theme.iconSize
                     color: Theme.primary
-                    running: parent.parent.visible
+                    running: parent.parent.visible && root.popoutVisible
                 }
 
                 StyledText {

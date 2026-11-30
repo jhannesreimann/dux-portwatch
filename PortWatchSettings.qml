@@ -21,7 +21,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Tracks GTA VI PC port progress from github.com/4lwayz/portwatch-vi."
+        text: "Tracks GTA VI PC port progress from 4lwayz/portwatch-vi & PortWatch Lab."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -47,6 +47,29 @@ PluginSettings {
             }
 
             SelectionSetting {
+                settingKey: "topBarSource"
+                label: "Top Bar Score Source"
+                description: "Choose whether the DankBar pill follows PortWatch Lab community scores (site default) or code-milestone tracker scores"
+                options: [
+                    { label: "PortWatch Lab (Community-tested)", value: "lab" },
+                    { label: "Repo Tracker (Code milestones)", value: "tracker" }
+                ]
+                defaultValue: "lab"
+            }
+
+            SelectionSetting {
+                settingKey: "defaultTab"
+                label: "Default Popout Tab"
+                description: "Which tab opens first when clicking the PortWatch VI pill"
+                options: [
+                    { label: "PortWatch Lab", value: "lab" },
+                    { label: "Repo Tracker", value: "tracker" },
+                    { label: "Teams & News", value: "activity" }
+                ]
+                defaultValue: "lab"
+            }
+
+            SelectionSetting {
                 settingKey: "barDisplayMode"
                 label: "Bar Label Style"
                 description: "Choose what appears next to the icon in the top bar"
@@ -61,14 +84,14 @@ PluginSettings {
             ToggleSetting {
                 settingKey: "showBarFps"
                 label: "Show FPS in Top Bar"
-                description: "Append the top repo's reported FPS in the bar pill when above 0"
+                description: "Append the active leader's reported FPS in the bar pill when above 0"
                 defaultValue: false
             }
 
             ToggleSetting {
                 settingKey: "includePrivateInTop"
                 label: "Include Private Builds in Top Bar"
-                description: "Allow unlinked private builds to claim the #1 bar slot if they score highest"
+                description: "In Repo Tracker mode, allow unlinked private builds to claim the #1 bar slot if they score highest"
                 defaultValue: false
             }
         }
@@ -96,7 +119,7 @@ PluginSettings {
             SliderSetting {
                 settingKey: "refreshIntervalMinutes"
                 label: "Refresh Interval"
-                description: "How often to poll 4lwayz/portwatch-vi for updated scores (upstream scout runs every 3h)"
+                description: "How often to refresh data from 4lwayz/portwatch-vi & PortWatch Lab (Lab scores update hourly)"
                 defaultValue: 15
                 minimum: 5
                 maximum: 180

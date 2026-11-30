@@ -15,8 +15,15 @@ PluginComponent {
     property var popoutService: null
 
     readonly property string githubDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/tracker.json"
+    readonly property string communityDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/community.json"
+    readonly property string labApiUrl: "https://portwatch-vi.xyz/api/lab/builds"
     readonly property string githubRepoUrl: "https://github.com/4lwayz/portwatch-vi"
+    readonly property string labPageUrl: "https://portwatch-vi.xyz/lab/"
 
+    readonly property string topBarSource: pluginData.topBarSource === "tracker" ? "tracker" : "lab"
+    readonly property string defaultTab: (pluginData.defaultTab === "tracker" || pluginData.defaultTab === "activity")
+        ? pluginData.defaultTab
+        : "lab"
     readonly property string barDisplayMode: pluginData.barDisplayMode || "nameAndPct"
     readonly property bool showBarFps: pluginData.showBarFps === true
     readonly property bool includePrivateInTop: pluginData.includePrivateInTop === true
@@ -26,8 +33,11 @@ PluginComponent {
     }
 
     readonly property string instanceId: Math.random().toString(36).substring(2)
-    property int _fetchSerial: 0
+    property var _fetchSerials: ({ tracker: 0, community: 0, labApi: 0 })
+    property bool _inFlightTracker: false
+    property bool _inFlightCommunity: false
     property int _relativeTick: 0
+    property bool _popoutVisible: false
 
     PluginGlobalVar {
         id: globalRawData
@@ -36,14 +46,38 @@ PluginComponent {
     }
 
     PluginGlobalVar {
-        id: globalIsFetching
-        varName: "isFetching"
+        id: globalCommunityData
+        varName: "communityData"
+        defaultValue: null
+    }
+
+    PluginGlobalVar {
+        id: globalLabApiData
+        varName: "labApiData"
+        defaultValue: null
+    }
+
+    PluginGlobalVar {
+        id: globalFetchingTracker
+        varName: "isFetchingTracker"
         defaultValue: false
     }
 
     PluginGlobalVar {
-        id: globalLastError
-        varName: "lastError"
+        id: globalFetchingCommunity
+        varName: "isFetchingCommunity"
+        defaultValue: false
+    }
+
+    PluginGlobalVar {
+        id: globalLastErrorTracker
+        varName: "lastErrorTracker"
+        defaultValue: ""
+    }
+
+    PluginGlobalVar {
+        id: globalLastErrorCommunity
+        varName: "lastErrorCommunity"
         defaultValue: ""
     }
 
@@ -54,8 +88,20 @@ PluginComponent {
     }
 
     PluginGlobalVar {
+        id: globalLastLabApiAt
+        varName: "lastLabApiAt"
+        defaultValue: 0
+    }
+
+    PluginGlobalVar {
         id: globalOwnerId
         varName: "ownerId"
+        defaultValue: ""
+    }
+
+    PluginGlobalVar {
+        id: globalActiveTab
+        varName: "activeTab"
         defaultValue: ""
     }
 
@@ -65,18 +111,71 @@ PluginComponent {
         defaultValue: "race"
     }
 
-    readonly property bool isFetching: globalIsFetching.value === true
-    readonly property string lastError: globalLastError.value || ""
-
-    readonly property var model: {
-        void root._relativeTick;
-        return Model.buildModel(globalRawData.value, root.includePrivateInTop, Date.now());
+    PluginGlobalVar {
+        id: globalTrackerGpu
+        varName: "trackerGpu"
+        defaultValue: ""
     }
 
-    readonly property var barLeader: model.valid ? model.barLeader : null
-    readonly property bool hasData: model.valid && barLeader !== null
+    PluginGlobalVar {
+        id: globalTrackerSort
+        varName: "trackerSort"
+        defaultValue: "score"
+    }
+
+    PluginGlobalVar {
+        id: globalLabRtMode
+        varName: "labRtMode"
+        defaultValue: ""
+    }
+
+    PluginGlobalVar {
+        id: globalLabSort
+        varName: "labSort"
+        defaultValue: "score"
+    }
+
+    readonly property bool isFetchingTracker: globalFetchingTracker.value === true
+    readonly property bool isFetchingCommunity: globalFetchingCommunity.value === true
+    readonly property bool isFetchingAny: isFetchingTracker || isFetchingCommunity
+    readonly property string trackerError: globalLastErrorTracker.value || ""
+    readonly property string labError: globalLastErrorCommunity.value || ""
+    readonly property string currentError: effectiveTab === "lab"
+        ? (labError || trackerError)
+        : (trackerError || labError)
+    readonly property string effectiveTab: {
+        const stored = globalActiveTab.value;
+        if (stored === "lab" || stored === "tracker" || stored === "activity")
+            return stored;
+        return root.defaultTab;
+    }
+
+    readonly property var dashboard: {
+        void root._relativeTick;
+        return Model.buildDashboardModel(
+            globalRawData.value,
+            globalCommunityData.value,
+            globalLabApiData.value,
+            {
+                topBarSource: root.topBarSource,
+                includePrivateInTop: root.includePrivateInTop,
+                gpuFilter: globalTrackerGpu.value || "",
+                trackerSort: globalTrackerSort.value || "score",
+                labRtMode: globalLabRtMode.value || "",
+                labSort: globalLabSort.value || "score"
+            },
+            Date.now()
+        );
+    }
+
+    readonly property var model: dashboard.tracker
+    readonly property var labModel: dashboard.lab
+    readonly property var activityModel: dashboard.activity
+    readonly property var barLeader: dashboard.barLeader
+    readonly property bool hasData: dashboard.valid && barLeader !== null
+
     readonly property color pillIconAccent: {
-        if (!hasData && lastError.length > 0)
+        if (!hasData && currentError.length > 0)
             return Theme.error;
         if (hasData && barLeader.playable)
             return Theme.primary;
@@ -85,7 +184,7 @@ PluginComponent {
 
     readonly property string horizontalRepoLabel: {
         if (!hasData)
-            return lastError.length > 0 ? "PortWatch !" : "PortWatch";
+            return currentError.length > 0 ? "PortWatch !" : "PortWatch";
         if (barDisplayMode === "pctOnly")
             return "";
         if (barDisplayMode === "compact")
@@ -95,28 +194,33 @@ PluginComponent {
 
     readonly property string horizontalPctLabel: {
         if (!hasData)
-            return isFetching ? "…" : "";
+            return isFetchingAny ? "…" : "";
         let text = barLeader.scoreText;
-        if (showBarFps && barLeader.hasFps)
+        if (showBarFps && barLeader.hasFps && barLeader.fpsShort)
             text += " • " + barLeader.fpsShort;
         return text;
     }
 
     readonly property string verticalPillText: {
         if (!hasData)
-            return isFetching ? "…" : "VI";
+            return isFetchingAny ? "…" : "VI";
         return Math.round(barLeader.score) + "%";
     }
 
     function openExternalUrl(url) {
-        if (!url || !/^https?:\/\//.test(url))
+        if (!url || !/^https:\/\//.test(url))
             return;
         if (!Qt.openUrlExternally(url))
             Quickshell.execDetached(["xdg-open", url]);
     }
 
+    function setActiveTab(nextTab) {
+        if (nextTab === "lab" || nextTab === "tracker" || nextTab === "activity")
+            globalActiveTab.set(nextTab);
+    }
+
     function findEffortById(effortId) {
-        if (!effortId || !model.items)
+        if (!effortId || !model || !model.items)
             return null;
         for (let i = 0; i < model.items.length; i++) {
             if (model.items[i].id === effortId)
@@ -125,44 +229,54 @@ PluginComponent {
         return null;
     }
 
-    function fetchTrackerData(force) {
-        if (!force && isFetching)
-            return;
-        if (!force && globalLastFetchedAt.value > 0 && (Date.now() - globalLastFetchedAt.value) < 60000)
-            return;
+    function findLabBuildById(buildId) {
+        if (!buildId || !labModel)
+            return null;
+        const ranked = labModel.rankedItems || [];
+        for (let i = 0; i < ranked.length; i++) {
+            if (ranked[i].id === buildId)
+                return ranked[i];
+        }
+        const waiting = labModel.waitingItems || [];
+        for (let j = 0; j < waiting.length; j++) {
+            if (waiting[j].id === buildId)
+                return waiting[j];
+        }
+        return null;
+    }
 
-        const url = githubDataUrl + "?ts=" + Math.floor(Date.now() / 60000);
-        const serial = ++_fetchSerial;
-        globalIsFetching.set(true);
-        if (force)
-            globalLastError.set("");
+    function fetchJson(key, procId, url, validateFn, onSuccess, onFailure, onFinally) {
+        const serial = (_fetchSerials[key] || 0) + 1;
+        _fetchSerials[key] = serial;
+        const cacheUrl = url + (url.indexOf("?") === -1 ? "?ts=" : "&ts=") + Math.floor(Date.now() / 60000);
 
         Proc.runCommand(
-            "portwatchVi.fetch",
-            [Proc.dmsBin, "dl", "--connect-timeout", "8", "--timeout", "15", url],
+            procId,
+            [Proc.dmsBin, "dl", "--connect-timeout", "8", "--timeout", "15", cacheUrl],
             (stdout, exitCode) => {
-                if (serial !== _fetchSerial)
+                if (_fetchSerials[key] !== serial)
                     return;
+                if (onFinally)
+                    onFinally();
 
-                globalIsFetching.set(false);
                 if (exitCode === 0 && stdout && stdout.trim().length > 0) {
                     try {
                         const parsed = JSON.parse(stdout);
-                        if (parsed && Array.isArray(parsed.efforts)) {
-                            globalRawData.set(parsed);
-                            globalLastError.set("");
-                            globalLastFetchedAt.set(Date.now());
-                            if (pluginService)
-                                pluginService.savePluginState("portwatchVi", "cachedTracker", parsed);
+                        if (validateFn(parsed)) {
+                            onSuccess(parsed);
                             return;
                         }
+                        if (onFailure)
+                            onFailure("Invalid data shape.");
+                        return;
                     } catch (e) {
-                        globalLastError.set("Invalid tracker JSON from GitHub.");
+                        if (onFailure)
+                            onFailure("Invalid JSON response.");
                         return;
                     }
                 }
-
-                globalLastError.set("Could not reach github.com/4lwayz/portwatch-vi.");
+                if (onFailure)
+                    onFailure("Network request failed.");
             },
             50,
             20000,
@@ -170,10 +284,121 @@ PluginComponent {
         );
     }
 
+    function compactTrackerCache(parsed) {
+        return {
+            updated: parsed.updated || "",
+            efforts: parsed.efforts,
+            teamBars: parsed.teamBars || [],
+            exe: parsed.exe || null,
+            changes: parsed.changes || [],
+            news: parsed.news || []
+        };
+    }
+
+    function fetchTrackerData(force) {
+        if (!force && isFetchingTracker)
+            return;
+        _inFlightTracker = true;
+        globalFetchingTracker.set(true);
+        if (force)
+            globalLastErrorTracker.set("");
+
+        fetchJson(
+            "tracker",
+            "portwatchVi.fetch." + root.instanceId,
+            githubDataUrl,
+            parsed => parsed && Array.isArray(parsed.efforts),
+            parsed => {
+                globalRawData.set(parsed);
+                globalLastErrorTracker.set("");
+                globalLastFetchedAt.set(Date.now());
+                if (pluginService)
+                    pluginService.savePluginState("portwatchVi", "cachedTracker", compactTrackerCache(parsed));
+            },
+            err => {
+                globalLastErrorTracker.set(err === "Network request failed."
+                    ? "Could not reach github.com/4lwayz/portwatch-vi."
+                    : "Invalid tracker JSON from GitHub.");
+            },
+            () => {
+                _inFlightTracker = false;
+                globalFetchingTracker.set(false);
+            }
+        );
+    }
+
+    function fetchCommunityData(force) {
+        if (!force && isFetchingCommunity)
+            return;
+        _inFlightCommunity = true;
+        globalFetchingCommunity.set(true);
+        if (force)
+            globalLastErrorCommunity.set("");
+
+        fetchJson(
+            "community",
+            "portwatchVi.fetchCommunity." + root.instanceId,
+            communityDataUrl,
+            parsed => parsed && parsed.builds && typeof parsed.builds === "object",
+            parsed => {
+                globalCommunityData.set(parsed);
+                globalLastErrorCommunity.set("");
+                globalLastFetchedAt.set(Date.now());
+                if (pluginService)
+                    pluginService.savePluginState("portwatchVi", "cachedCommunity", parsed);
+            },
+            err => {
+                globalLastErrorCommunity.set(err === "Network request failed."
+                    ? "Could not reach PortWatch Lab data on GitHub."
+                    : "Invalid Lab JSON from GitHub.");
+            },
+            () => {
+                _inFlightCommunity = false;
+                globalFetchingCommunity.set(false);
+            }
+        );
+    }
+
+    function fetchLabApiData(force) {
+        const staleMs = 3 * 60 * 1000;
+        if (!force && globalLastLabApiAt.value > 0 && (Date.now() - globalLastLabApiAt.value) < staleMs)
+            return;
+
+        fetchJson(
+            "labApi",
+            "portwatchVi.fetchLabApi." + root.instanceId,
+            labApiUrl,
+            parsed => parsed && (Array.isArray(parsed) || Array.isArray(parsed.builds)),
+            parsed => {
+                globalLabApiData.set(parsed);
+                globalLastLabApiAt.set(Date.now());
+                if (pluginService)
+                    pluginService.savePluginState("portwatchVi", "cachedLabApi", parsed);
+            },
+            null,
+            null
+        );
+    }
+
+    function fetchAllData(force, includeLabApi) {
+        if (!force && globalLastFetchedAt.value > 0 && (Date.now() - globalLastFetchedAt.value) < 60000) {
+            if (includeLabApi)
+                fetchLabApiData(false);
+            return;
+        }
+        fetchTrackerData(force);
+        fetchCommunityData(force);
+        if (force || includeLabApi || _popoutVisible)
+            fetchLabApiData(force);
+    }
+
     function maybeBackgroundRefresh() {
         const staleMs = 3 * 60 * 1000;
-        if (globalLastFetchedAt.value === 0 || (Date.now() - globalLastFetchedAt.value) >= staleMs)
-            fetchTrackerData(false);
+        const needPrimary = globalLastFetchedAt.value === 0 || (Date.now() - globalLastFetchedAt.value) >= staleMs;
+        if (needPrimary)
+            fetchAllData(false, true);
+        else
+            fetchLabApiData(false);
     }
 
     function ensureOwner() {
@@ -182,21 +407,54 @@ PluginComponent {
     }
 
     function _bootstrapState() {
-        if (pluginService && globalRawData.value === null) {
-            const cached = pluginService.loadPluginState("portwatchVi", "cachedTracker", null);
-            if (cached && Array.isArray(cached.efforts))
-                globalRawData.set(cached);
+        if (pluginService) {
+            if (globalRawData.value === null) {
+                const cachedTracker = pluginService.loadPluginState("portwatchVi", "cachedTracker", null);
+                if (cachedTracker && Model.isList(cachedTracker.efforts))
+                    globalRawData.set(cachedTracker);
+            }
+            if (globalCommunityData.value === null) {
+                const cachedCommunity = pluginService.loadPluginState("portwatchVi", "cachedCommunity", null);
+                if (cachedCommunity && cachedCommunity.builds && typeof cachedCommunity.builds === "object")
+                    globalCommunityData.set(cachedCommunity);
+            }
+            if (globalLabApiData.value === null) {
+                const cachedApi = pluginService.loadPluginState("portwatchVi", "cachedLabApi", null);
+                if (cachedApi && (Model.isList(cachedApi) || Model.isList(cachedApi.builds)))
+                    globalLabApiData.set(cachedApi);
+            }
         }
         ensureOwner();
+    }
+
+    function _releaseOwnerState() {
+        Proc.release("portwatchVi.fetch." + root.instanceId);
+        Proc.release("portwatchVi.fetchCommunity." + root.instanceId);
+        Proc.release("portwatchVi.fetchLabApi." + root.instanceId);
+        if (_inFlightTracker) {
+            _inFlightTracker = false;
+            globalFetchingTracker.set(false);
+        }
+        if (_inFlightCommunity) {
+            _inFlightCommunity = false;
+            globalFetchingCommunity.set(false);
+        }
+        if (globalOwnerId.value === root.instanceId)
+            globalOwnerId.set("");
     }
 
     onPluginServiceChanged: _bootstrapState()
 
     onSurfaceLiveChanged: {
-        if (root.surfaceLive)
+        if (root.surfaceLive) {
             ensureOwner();
-        else if (globalOwnerId.value === root.instanceId)
-            globalOwnerId.set("");
+            if (globalOwnerId.value === root.instanceId && globalLastFetchedAt.value > 0
+                    && (Date.now() - globalLastFetchedAt.value) >= root.refreshIntervalMinutes * 60 * 1000) {
+                fetchAllData(false, root._popoutVisible);
+            }
+        } else {
+            _releaseOwnerState();
+        }
     }
 
     Component.onCompleted: {
@@ -206,9 +464,8 @@ PluginComponent {
 
     Component.onDestruction: {
         ownerClaimTimer.stop();
-        Proc.release("portwatchVi.fetch");
-        if (globalOwnerId.value === root.instanceId)
-            globalOwnerId.set("");
+        initFetchTimer.stop();
+        _releaseOwnerState();
     }
 
     Connections {
@@ -233,7 +490,7 @@ PluginComponent {
         onTriggered: {
             root.ensureOwner();
             if (globalOwnerId.value === root.instanceId)
-                root.fetchTrackerData(false);
+                root.fetchAllData(false, root._popoutVisible);
         }
     }
 
@@ -242,13 +499,13 @@ PluginComponent {
         interval: root.refreshIntervalMinutes * 60 * 1000
         repeat: true
         running: root.surfaceLive && globalOwnerId.value === root.instanceId
-        onTriggered: root.fetchTrackerData(false)
+        onTriggered: root.fetchAllData(false, root._popoutVisible)
     }
 
     pillRightClickAction: () => {
-        root.fetchTrackerData(true);
+        root.fetchAllData(true, true);
         if (typeof ToastService !== "undefined")
-            ToastService.showInfo("PortWatch VI: refreshing leaderboard…");
+            ToastService.showInfo("PortWatch VI: refreshing Lab & tracker scores…");
     }
 
     horizontalBarPill: Component {
@@ -265,7 +522,7 @@ PluginComponent {
             StyledText {
                 visible: root.horizontalRepoLabel.length > 0
                 text: root.horizontalRepoLabel
-                width: Math.min(implicitWidth, Theme.fontSizeMedium * 10)
+                width: Math.min(implicitWidth, Theme.buttonHeightM * 3)
                 elide: Text.ElideRight
                 font.pixelSize: root.textSize
                 font.weight: Font.Medium
@@ -306,22 +563,27 @@ PluginComponent {
         }
     }
 
-    popoutWidth: Theme.buttonHeightM * 8
+    popoutWidth: Theme.buttonHeightM * 9
 
     popoutContent: Component {
         PopoutComponent {
             id: popout
 
             property string selectedEffortId: ""
+            property string selectedLabId: ""
             readonly property var selectedEffort: root.findEffortById(selectedEffortId)
+            readonly property var selectedLabBuild: root.findLabBuildById(selectedLabId)
+            readonly property bool inDetail: selectedEffort !== null || selectedLabBuild !== null
 
             headerText: "PortWatch VI"
             detailsText: {
-                if (root.isFetching && !root.hasData)
+                if (root.isFetchingAny && !root.hasData)
                     return "Loading GTA VI PC port tracker…";
                 const parts = [];
-                if (root.model.updatedAgo)
-                    parts.push("Scouted " + root.model.updatedAgo);
+                if (root.labModel && root.labModel.updatedAgo)
+                    parts.push("Lab " + root.labModel.updatedAgo);
+                if (root.model && root.model.updatedAgo)
+                    parts.push("Tracker " + root.model.updatedAgo);
                 parts.push("4lwayz/portwatch-vi");
                 return parts.join(" • ");
             }
@@ -332,10 +594,17 @@ PluginComponent {
 
                     DActionButton {
                         iconName: "refresh"
-                        iconColor: root.isFetching ? Theme.primary : Theme.onSurfaceVariant
+                        iconColor: root.isFetchingAny ? Theme.primary : Theme.onSurfaceVariant
                         tooltipText: "Refresh data"
-                        enabled: !root.isFetching
-                        onClicked: root.fetchTrackerData(true)
+                        enabled: !root.isFetchingAny
+                        onClicked: root.fetchAllData(true, true)
+                    }
+
+                    DActionButton {
+                        iconName: "science"
+                        iconColor: Theme.onSurfaceVariant
+                        tooltipText: "Open PortWatch Lab"
+                        onClicked: root.openExternalUrl(root.labPageUrl)
                     }
 
                     DActionButton {
@@ -351,8 +620,11 @@ PluginComponent {
                 target: popout.parentPopout
                 enabled: popout.parentPopout !== null
                 function onShouldBeVisibleChanged() {
+                    root._popoutVisible = popout.parentPopout.shouldBeVisible;
                     if (popout.parentPopout.shouldBeVisible) {
                         popout.selectedEffortId = "";
+                        popout.selectedLabId = "";
+                        globalActiveTab.set(root.defaultTab);
                         root._relativeTick++;
                         root.maybeBackgroundRefresh();
                     }
@@ -367,35 +639,146 @@ PluginComponent {
                 onTriggered: root._relativeTick++
             }
 
-            RepoListView {
-                id: listView
-                visible: popout.selectedEffort === null
-                width: parent.width
-                modelDataObj: root.model
-                activeFilter: globalActiveFilter.value || "race"
-                isLoading: root.isFetching
-                errorText: root.lastError
+            component TabChip: StyledRect {
+                id: tabChip
+                required property var modelData
+                readonly property bool selected: root.effectiveTab === modelData.key && !popout.inDetail
 
-                onEffortSelected: effortId => {
-                    popout.selectedEffortId = effortId;
-                    Qt.callLater(() => detailView.resetScroll());
+                width: (tabRow.width - tabRow.spacing * 2) / 3
+                height: Theme.buttonHeightXS
+                radius: Theme.fullRadius(width, height)
+                color: tabChip.selected ? Theme.selectedContainer : Theme.chipSurface
+                border.width: Theme.outlineWidth
+                border.color: tabChip.selected ? Theme.withAlpha(Theme.primary, 0.45) : Theme.outlineVariant
+
+                StateLayer {
+                    anchors.fill: parent
+                    onClicked: {
+                        popout.selectedEffortId = "";
+                        popout.selectedLabId = "";
+                        root.setActiveTab(tabChip.modelData.key);
+                    }
                 }
 
-                onFilterChanged: nextFilter => {
-                    globalActiveFilter.set(nextFilter);
+                StyledText {
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, parent.width - Theme.spacingS * 2)
+                    text: tabChip.modelData.label
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: tabChip.selected ? Theme.fontWeightMedium : Font.Normal
+                    color: tabChip.selected ? Theme.onSelectedContainer : Theme.onSurfaceVariant
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                 }
-
-                onRetryRequested: root.fetchTrackerData(true)
             }
 
-            RepoDetailView {
-                id: detailView
-                visible: popout.selectedEffort !== null
+            Column {
                 width: parent.width
-                effort: popout.selectedEffort
-                openUrlFn: url => root.openExternalUrl(url)
+                spacing: Theme.spacingS
 
-                onBackRequested: popout.selectedEffortId = ""
+                Row {
+                    id: tabRow
+                    width: parent.width
+                    spacing: Theme.spacingXS
+
+                    Repeater {
+                        model: [
+                            { key: "lab", label: "PortWatch Lab" },
+                            { key: "tracker", label: "Repos" },
+                            { key: "activity", label: "Teams & News" }
+                        ]
+
+                        delegate: TabChip {}
+                    }
+                }
+
+                LabListView {
+                    id: labListView
+                    visible: root.effectiveTab === "lab" && !popout.inDetail
+                    width: parent.width
+                    labModelObj: root.labModel
+                    rtMode: globalLabRtMode.value || ""
+                    sortBy: globalLabSort.value || "score"
+                    isLoading: root.isFetchingCommunity
+                    errorText: root.labError
+                    popoutVisible: popout.parentPopout === null || popout.parentPopout.shouldBeVisible
+
+                    onBuildSelected: buildId => {
+                        popout.selectedEffortId = "";
+                        popout.selectedLabId = buildId;
+                        Qt.callLater(() => labDetailView.resetScroll());
+                    }
+
+                    onRtModeRequested: nextMode => globalLabRtMode.set(nextMode)
+                    onSortChanged: nextSort => globalLabSort.set(nextSort)
+                    onRetryRequested: root.fetchAllData(true, true)
+                    onOpenUrlRequested: url => root.openExternalUrl(url)
+                }
+
+                LabDetailView {
+                    id: labDetailView
+                    visible: popout.selectedLabBuild !== null
+                    width: parent.width
+                    build: popout.selectedLabBuild
+                    openUrlFn: url => root.openExternalUrl(url)
+
+                    onBackRequested: popout.selectedLabId = ""
+                    onOpenUrlRequested: url => root.openExternalUrl(url)
+                }
+
+                RepoListView {
+                    id: listView
+                    visible: root.effectiveTab === "tracker" && !popout.inDetail
+                    width: parent.width
+                    modelDataObj: root.model
+                    activeFilter: globalActiveFilter.value || "race"
+                    activeGpu: globalTrackerGpu.value || ""
+                    activeSort: globalTrackerSort.value || "score"
+                    isLoading: root.isFetchingTracker
+                    errorText: root.trackerError
+                    popoutVisible: popout.parentPopout === null || popout.parentPopout.shouldBeVisible
+
+                    onEffortSelected: effortId => {
+                        popout.selectedLabId = "";
+                        popout.selectedEffortId = effortId;
+                        Qt.callLater(() => detailView.resetScroll());
+                    }
+
+                    onFilterChanged: nextFilter => globalActiveFilter.set(nextFilter)
+                    onGpuChanged: nextGpu => globalTrackerGpu.set(nextGpu)
+                    onSortChanged: nextSort => globalTrackerSort.set(nextSort)
+                    onRetryRequested: root.fetchAllData(true, false)
+                }
+
+                RepoDetailView {
+                    id: detailView
+                    visible: popout.selectedEffort !== null
+                    width: parent.width
+                    effort: popout.selectedEffort
+                    openUrlFn: url => root.openExternalUrl(url)
+
+                    onBackRequested: popout.selectedEffortId = ""
+                    onLabBuildSelected: buildId => {
+                        popout.selectedEffortId = "";
+                        root.setActiveTab("lab");
+                        popout.selectedLabId = buildId;
+                        Qt.callLater(() => labDetailView.resetScroll());
+                    }
+                }
+
+                ActivityView {
+                    id: activityView
+                    visible: root.effectiveTab === "activity" && !popout.inDetail
+                    width: parent.width
+                    activityObj: root.activityModel
+
+                    onOpenUrlRequested: url => root.openExternalUrl(url)
+                    onLabBuildSelected: buildId => {
+                        root.setActiveTab("lab");
+                        popout.selectedLabId = buildId;
+                        Qt.callLater(() => labDetailView.resetScroll());
+                    }
+                }
             }
         }
     }
