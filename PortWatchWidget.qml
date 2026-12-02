@@ -296,6 +296,7 @@ PluginComponent {
         return {
             updated: parsed.updated || "",
             efforts: parsed.efforts,
+            nukedBuilds: parsed.nukedBuilds || [],
             teamBars: parsed.teamBars || [],
             exe: parsed.exe || null,
             changes: parsed.changes || [],

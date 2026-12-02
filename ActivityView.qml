@@ -60,13 +60,22 @@ Item {
     }
 
     function teamBuildScoreText(item) {
+        if (!item || item.qualified !== true || item.hasScore !== true)
+            return "";
+        return textOf(item.scoreText);
+    }
+
+    function teamBuildLine(item) {
         if (!item)
             return "";
-        if (item.qualified !== true && textOf(item.provisionalScoreText).length > 0)
-            return "~" + item.provisionalScoreText;
-        if (item.hasScore === true || numberOf(item.score) > 0)
-            return textOf(item.scoreText);
-        return "";
+        if (item.qualified !== true)
+            return textOf(item.statusShort).length > 0 ? textOf(item.statusShort) : (numberOf(item.testers) + " testers");
+        const bits = [numberOf(item.testers) + " testers"];
+        const fps = textOf(item.fpsText);
+        if (fps.length > 0 && fps !== "—")
+            bits.push(fps);
+        bits.push("ranked");
+        return bits.join(" · ");
     }
 
     function weightText(part) {
@@ -395,7 +404,7 @@ Item {
                     text: tbCard.scorePart
                     font.pixelSize: Theme.fontSizeMedium
                     font.weight: Theme.fontWeightBold
-                    color: tbCard.item.qualified === true ? Theme.primary : Theme.secondary
+                    color: Theme.primary
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -410,16 +419,7 @@ Item {
 
             StyledText {
                 width: parent.width
-                text: {
-                    const minT = root.numberOf(tbCard.item.minTesters) > 0 ? root.numberOf(tbCard.item.minTesters) : 25;
-                    const bits = [root.numberOf(tbCard.item.testers) + "/" + minT + " testers"];
-                    const fps = root.textOf(tbCard.item.fpsText);
-                    if (fps.length > 0 && fps !== "—")
-                        bits.push(fps);
-                    if (tbCard.scorePart.length > 0)
-                        bits.push(tbCard.item.qualified === true ? "ranked" : "provisional");
-                    return bits.join(" · ");
-                }
+                text: root.teamBuildLine(tbCard.item)
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.onSurfaceVariant
                 elide: Text.ElideRight

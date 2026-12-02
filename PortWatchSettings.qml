@@ -119,7 +119,7 @@ PluginSettings {
             SliderSetting {
                 settingKey: "refreshIntervalMinutes"
                 label: "Refresh Interval"
-                description: "How often to refresh data from 4lwayz/portwatch-vi & PortWatch Lab (Lab scores update hourly)"
+                description: "How often to refresh data from 4lwayz/portwatch-vi & PortWatch Lab (Lab scores update about every 15 minutes)"
                 defaultValue: 15
                 minimum: 5
                 maximum: 180
