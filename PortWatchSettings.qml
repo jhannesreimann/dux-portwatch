@@ -21,7 +21,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Tracks GTA VI PC port progress from 4lwayz/portwatch-vi & PortWatch Lab."
+        text: "Tracks GTA VI PC port progress and PortWatch Lab scores from portwatch-vi.xyz."
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -119,7 +119,7 @@ PluginSettings {
             SliderSetting {
                 settingKey: "refreshIntervalMinutes"
                 label: "Refresh Interval"
-                description: "How often to refresh data from 4lwayz/portwatch-vi & PortWatch Lab (Lab scores update about every 15 minutes)"
+                description: "How often to refresh tracker and PortWatch Lab data from portwatch-vi.xyz (Lab scores update about every 15 minutes)"
                 defaultValue: 15
                 minimum: 5
                 maximum: 180

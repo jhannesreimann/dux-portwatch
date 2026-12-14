@@ -575,7 +575,7 @@ Item {
                 }
 
                 StyledText {
-                    text: "Fetching 4lwayz/portwatch-vi…"
+                    text: "Fetching portwatch-vi.xyz…"
                     font.pixelSize: Theme.fontSizeSmall
                     color: Theme.onSurfaceVariant
                 }

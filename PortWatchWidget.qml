@@ -14,11 +14,11 @@ PluginComponent {
 
     property var popoutService: null
 
-    readonly property string githubDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/tracker.json"
-    readonly property string communityDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/community.json"
-    readonly property string pinnedDataUrl: "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/pinned.json"
+    readonly property string trackerDataUrl: "https://portwatch-vi.xyz/data/tracker.json"
+    readonly property string communityDataUrl: "https://portwatch-vi.xyz/data/community.json"
+    readonly property string pinnedDataUrl: "https://portwatch-vi.xyz/data/pinned.json"
     readonly property string labApiUrl: "https://portwatch-vi.xyz/api/lab/builds"
-    readonly property string githubRepoUrl: "https://github.com/4lwayz/portwatch-vi"
+    readonly property string siteUrl: "https://portwatch-vi.xyz/"
     readonly property string labPageUrl: "https://portwatch-vi.xyz/lab/"
 
     readonly property string topBarSource: pluginData.topBarSource === "tracker" ? "tracker" : "lab"
@@ -315,7 +315,7 @@ PluginComponent {
         fetchJson(
             "tracker",
             "portwatchVi.fetch." + root.instanceId,
-            githubDataUrl,
+            trackerDataUrl,
             parsed => parsed && Array.isArray(parsed.efforts),
             parsed => {
                 globalRawData.set(parsed);
@@ -326,8 +326,8 @@ PluginComponent {
             },
             err => {
                 globalLastErrorTracker.set(err === "Network request failed."
-                    ? "Could not reach github.com/4lwayz/portwatch-vi."
-                    : "Invalid tracker JSON from GitHub.");
+                    ? "Could not reach portwatch-vi.xyz."
+                    : "Invalid tracker JSON from portwatch-vi.xyz.");
             },
             () => {
                 _inFlightTracker = false;
@@ -358,8 +358,8 @@ PluginComponent {
             },
             err => {
                 globalLastErrorCommunity.set(err === "Network request failed."
-                    ? "Could not reach PortWatch Lab data on GitHub."
-                    : "Invalid Lab JSON from GitHub.");
+                    ? "Could not reach PortWatch Lab data on portwatch-vi.xyz."
+                    : "Invalid Lab JSON from portwatch-vi.xyz.");
             },
             () => {
                 _inFlightCommunity = false;
@@ -626,7 +626,7 @@ PluginComponent {
                     parts.push("Lab " + root.labModel.updatedAgo);
                 if (root.model && root.model.updatedAgo)
                     parts.push("Tracker " + root.model.updatedAgo);
-                parts.push("4lwayz/portwatch-vi");
+                parts.push("portwatch-vi.xyz");
                 return parts.join(" • ");
             }
 
@@ -650,10 +650,10 @@ PluginComponent {
                     }
 
                     DActionButton {
-                        iconName: "open_in_new"
+                        iconName: "public"
                         iconColor: Theme.onSurfaceVariant
-                        tooltipText: "Open 4lwayz/portwatch-vi on GitHub"
-                        onClicked: root.openExternalUrl(root.githubRepoUrl)
+                        tooltipText: "Open portwatch-vi.xyz"
+                        onClicked: root.openExternalUrl(root.siteUrl)
                     }
                 }
             }
