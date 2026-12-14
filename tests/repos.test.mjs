@@ -594,3 +594,36 @@ test("Review fixes: download forms, news links, leader without a live public rep
     assert.equal(Model.modsErrorNote(false, "invalid", "Invalid mods JSON from portwatch-vi.xyz."), "Could not load mods. Invalid mods JSON from portwatch-vi.xyz.");
     assert.equal(Model.modsErrorNote(true, "network", ""), "");
 });
+
+test("Pinned inline links: downloads in the message or call-out text render as (link), site pages stay clickable", () => {
+    const bad = [
+        "https://github.com/4lwayz/portwatch-vi/releases/download/x.exe",
+        "https://github.com/4lwayz/portwatch-vi/zipball/main",
+        "https://portwatch-vi.xyz/a.zip"
+    ];
+    const good = ["https://portwatch-vi.xyz/lab/", "https://portwatch-vi.xyz/news/2026-12-01-x.html"];
+    for (const url of bad) {
+        const text = "Get it: " + url + " now";
+        assert.equal(Model.pinnedPlainText(text), "Get it: (link) now", url);
+        assert.equal(Model.pinnedRichText(text), "Get it: (link) now", url);
+    }
+    for (const url of good) {
+        const text = "See " + url + ".";
+        assert.equal(Model.pinnedPlainText(text), "See " + url + ".", url);
+        assert.equal(Model.pinnedRichText(text), "See <a href=\"" + url + "\">" + url.replace(/^https:\/\//, "").replace(/\/$/, "") + "</a>.", url);
+    }
+    const p = Model.parsePinned({
+        show: true,
+        name: "4lwayz",
+        text: "Build: " + bad[0] + " and **news** " + good[1],
+        cta: { title: "Try it", text: "Zip " + bad[1] + " or " + bad[2] + " or the Lab " + good[0], label: "Open", url: good[0] },
+        updated: "2026-12-14T10:00:00Z"
+    }, NOW);
+    assert.equal(p.plainText, "Build: (link) and news " + good[1]);
+    assert.ok(p.richText.indexOf("<a href=\"" + good[1] + "\">") !== -1);
+    assert.ok(!/releases\/download|zipball|a\.zip/.test(p.richText + p.plainText + p.cta.richText + p.cta.plainText));
+    assert.equal(p.cta.plainText, "Zip (link) or (link) or the Lab " + good[0]);
+    assert.ok(p.cta.richText.indexOf("<a href=\"" + good[0] + "\">") !== -1);
+    assert.equal(p.cta.url, good[0]);
+    assert.equal(p.cta.hasButton, true);
+});

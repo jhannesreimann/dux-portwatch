@@ -2338,14 +2338,14 @@ function mapPinnedParts(text, onText, onUrl) {
 
 function pinnedRichText(text) {
     return mapPinnedParts(text, pinnedRichSegment, (url, tail) => {
-        if (!isPinnedLinkAllowed(url))
+        if (!pinnedCtaUrl(url))
             return escapeStyledText(PINNED_LINK_TOKEN + tail);
         return "<a href=\"" + url + "\">" + escapeStyledText(pinnedLinkLabel(url)) + "</a>" + escapeStyledText(tail);
     });
 }
 
 function pinnedPlainText(text) {
-    return mapPinnedParts(text, s => s, (url, tail) => (isPinnedLinkAllowed(url) ? url : PINNED_LINK_TOKEN) + tail)
+    return mapPinnedParts(text, s => s, (url, tail) => (pinnedCtaUrl(url) ? url : PINNED_LINK_TOKEN) + tail)
         .replace(/\*\*(.+?)\*\*/g, "$1");
 }
 

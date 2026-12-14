@@ -1001,7 +1001,7 @@ Item {
                     StyledText {
                         width: parent.width
                         text: {
-                            const bits = ["PortWatch's mod catalogue, nominated by Lab testers"];
+                            const bits = ["PortWatch's mod catalogue"];
                             if (root.modsValid && root.numberOf(root.modsObj.shown) > 0)
                                 bits.push(root.numberOf(root.modsObj.shown) + " listed");
                             if (root.modsValid && root.textOf(root.modsObj.updatedAgo).length > 0)
