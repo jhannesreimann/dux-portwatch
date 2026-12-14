@@ -102,7 +102,6 @@ var LAB_GPU_CLAIMS = {
     longroad: ["Intel"],
     "victory-lite": ["Intel"]
 };
-var LAB_CODE_HOSTS = { "codeberg.org": "Codeberg", "codefloe.com": "Codefloe", "gitlab.com": "GitLab" };
 var LAB_OFF_GITHUB_TEXT = "Code hosted off GitHub · not linked";
 var LAB_PROMISE_STEPS = ["none", "loads", "boots", "menu", "world", "playable"];
 var LAB_RETIRED_TIP = "Retired: far behind the others and no longer open for reports. Its reports still count.";
@@ -276,14 +275,14 @@ function scoreEffort(effort) {
     };
 }
 
-var REPO_HOSTS = ["codeberg.org", "gitlab.com", "codefloe.com"];
+var REPO_HOSTS = { "codeberg.org": "Codeberg", "gitlab.com": "GitLab", "codefloe.com": "Codefloe" };
 
 function repoParts(repo) {
     if (typeof repo !== "string")
         return null;
     const parts = repo.split("/");
     let host = "github.com";
-    if (parts.length === 3 && REPO_HOSTS.indexOf(parts[0]) !== -1)
+    if (parts.length === 3 && Object.prototype.hasOwnProperty.call(REPO_HOSTS, parts[0]))
         host = parts.shift();
     if (parts.length !== 2 || !REPO_RE.test(parts[0] + "/" + parts[1]))
         return null;
@@ -304,16 +303,11 @@ function safeRepoUrl(repo, branch) {
     return base;
 }
 
-function safeGitHubUrl(repo, branch) {
-    const p = repoParts(repo);
-    return p && p.host === "github.com" ? safeRepoUrl(repo, branch) : "";
-}
-
 function repoLinkLabel(repo) {
     const p = repoParts(repo);
     if (!p)
         return "";
-    return p.host === "github.com" ? "GitHub" : p.host;
+    return p.host === "github.com" ? "GitHub" : String(REPO_HOSTS[p.host]);
 }
 
 function isPrivateBuild(effort) {
@@ -543,6 +537,31 @@ function labLinkFor(labByEffortId, effortId) {
     return entry && typeof entry === "object" ? entry : null;
 }
 
+function labBadgeText(lab, score) {
+    if (!lab)
+        return "";
+    return score !== null ? "Lab " + formatScore(score) : "Lab · needs testers";
+}
+
+function labDetailText(lab, score) {
+    if (!lab)
+        return "";
+    const rt = lab.rt === "on" || lab.rt === "off" ? " • RT " + lab.rt : "";
+    const testers = Number(lab.testers) > 0 ? " • " + Number(lab.testers) + " testers" : "";
+    if (score !== null)
+        return "Community Lab score: " + formatScore(score) + rt + testers;
+    const soFar = lab.scoreSoFarText && lab.scoreSoFarText !== "—" ? " • " + String(lab.scoreSoFarText) + " so far" : "";
+    return "PortWatch Lab: needs testers" + soFar + rt + testers;
+}
+
+function labLinkForRepo(labByRepo, repo) {
+    const p = repoParts(repo);
+    if (!labByRepo || !p || p.host !== "github.com")
+        return null;
+    const key = (p.owner + "/" + p.name).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(labByRepo, key) ? labLinkFor(labByRepo, key) : null;
+}
+
 function repoGoneInfo(stats) {
     if (stats.missing !== true)
         return { missing: false, dmca: false, label: "", dmcaUrl: "" };
@@ -558,7 +577,7 @@ function repoGoneInfo(stats) {
     };
 }
 
-function normalizeEffort(effort, nameById, nowMs, labByEffortId, aliasIds) {
+function normalizeEffort(effort, nameById, nowMs, labByEffortId, aliasIds, labByRepo) {
     const scored = scoreEffort(effort);
     const isPriv = isPrivateBuild(effort);
     const gta = effort.gta || {};
@@ -589,6 +608,8 @@ function normalizeEffort(effort, nameById, nowMs, labByEffortId, aliasIds) {
     const aliases = isList(aliasIds) ? toArray(aliasIds) : [];
     for (let i = 0; !lab && i < aliases.length; i++)
         lab = labLinkFor(labByEffortId, aliases[i]);
+    if (!lab)
+        lab = labLinkForRepo(labByRepo, effort.repo);
     const labScore = lab ? finiteOrNull(lab.score) : null;
     const provenOn = effort.provenOn && hasLetterOrDigit(String(effort.provenOn)) ? String(effort.provenOn) : "";
 
@@ -655,7 +676,9 @@ function normalizeEffort(effort, nameById, nowMs, labByEffortId, aliasIds) {
         labScoreText: labScore !== null ? formatScore(labScore) : "",
         labRt: lab && lab.rt ? String(lab.rt) : "",
         labTesters: lab ? (Number(lab.testers) || 0) : 0,
-        labQualified: !!(lab && lab.qualified)
+        labQualified: !!(lab && lab.qualified),
+        labBadgeText: labBadgeText(lab, labScore),
+        labDetailText: labDetailText(lab, labScore)
     };
 }
 
@@ -856,7 +879,8 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
     }
     const normalized = deduped.efforts
         .map(e => normalizeEffort(e, nameById, now, opts.labByEffortId || null,
-            Object.prototype.hasOwnProperty.call(aliasIdsByKept, String(e.id || "")) ? aliasIdsByKept[String(e.id || "")] : []));
+            Object.prototype.hasOwnProperty.call(aliasIdsByKept, String(e.id || "")) ? aliasIdsByKept[String(e.id || "")] : [],
+            opts.labByRepo || null));
     normalized.sort(compareEfforts);
 
     const fullRace = withRanks(normalized.filter(e => e.tier === "tracked" && ((!e.isPrivate && !e.nuked) || e.nukedShow)));
@@ -1710,20 +1734,10 @@ function normalizeLabApiBuilds(apiBuildsRaw) {
 }
 
 function labRepoLink(repo) {
-    const none = { url: "", label: "", hostLabel: "", isGitHub: false };
-    if (typeof repo !== "string" || repo.length === 0)
-        return none;
-    const gh = safeGitHubUrl(repo, "");
-    if (gh)
-        return { url: gh, label: repo, hostLabel: "GitHub", isGitHub: true };
-    const m = /^([a-z0-9.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(repo);
-    if (!m)
-        return none;
-    const host = labOwn(LAB_CODE_HOSTS, m[1]);
-    const dots = s => s === "." || s === "..";
-    if (!host || dots(m[2]) || dots(m[3]))
-        return none;
-    return { url: "https://" + m[1] + "/" + m[2] + "/" + m[3], label: repo, hostLabel: String(host), isGitHub: false };
+    const p = repoParts(repo);
+    if (!p)
+        return { url: "", label: "", hostLabel: "", isGitHub: false };
+    return { url: safeRepoUrl(repo, ""), label: repo, hostLabel: repoLinkLabel(repo), isGitHub: p.host === "github.com" };
 }
 
 function labBuildUrls(id) {
@@ -2109,7 +2123,8 @@ function labLinkOf(item) {
         rt: item.rt,
         rtLabel: item.rtLabel,
         testers: item.testers,
-        qualified: item.qualified
+        qualified: item.qualified,
+        scoreSoFarText: item.scoreSoFarText
     };
 }
 
@@ -2599,6 +2614,16 @@ function modsWorkingOn(modsModel, buildId) {
     return { count: names.length, names: names };
 }
 
+function labModsText(modsModel, build) {
+    if (!build || typeof build !== "object" || build.retired === true || typeof build.id !== "string")
+        return "";
+    const w = modsWorkingOn(modsModel, build.id);
+    if (w.count <= 0)
+        return "";
+    const shown = w.names.slice(0, 3).join(", ");
+    return "Mods that work here: " + w.count + " · " + shown + (w.count > 3 ? " and " + (w.count - 3) + " more" : "");
+}
+
 function buildActivityModel(trackerRaw, labModel, nowMs, pinnedRaw) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const raw = trackerRaw && typeof trackerRaw === "object" ? trackerRaw : {};
@@ -2687,7 +2712,8 @@ function buildDashboardModel(trackerRaw, communityRaw, apiBuildsRaw, options, no
     const tracker = buildModel(trackerRaw, !!opts.includePrivateInTop, now, {
         gpuFilter: opts.gpuFilter,
         sort: opts.trackerSort,
-        labByEffortId: lab.byEffortId
+        labByEffortId: lab.byEffortId,
+        labByRepo: lab.byRepo
     });
     const activity = buildActivityModel(trackerRaw, lab, now, opts.pinned);
 

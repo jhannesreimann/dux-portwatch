@@ -374,7 +374,7 @@ Item {
 
                         StyledRect {
                             id: labStrip
-                            visible: !!root.effort && !!root.effort.labScoreText && root.effort.labScoreText.length > 0
+                            visible: !!root.effort && !!root.effort.labDetailText && root.effort.labDetailText.length > 0
                             width: parent.width
                             height: labRow.implicitHeight + Theme.spacingS * 2
                             radius: Theme.cornerRadiusS
@@ -399,11 +399,7 @@ Item {
 
                                 StyledText {
                                     width: parent.width - labChevron.width - Theme.spacingS
-                                    text: root.effort && root.effort.labScoreText
-                                        ? ("Community Lab score: " + root.effort.labScoreText
-                                            + (root.effort.labRt ? (" • RT " + root.effort.labRt) : "")
-                                            + (root.effort.labTesters > 0 ? (" • " + root.effort.labTesters + " testers") : ""))
-                                        : ""
+                                    text: root.effort && root.effort.labDetailText ? root.effort.labDetailText : ""
                                     font.pixelSize: Theme.fontSizeSmall
                                     font.weight: Theme.fontWeightMedium
                                     color: Theme.onSecondaryContainer

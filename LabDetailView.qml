@@ -3,11 +3,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Common
 import qs.DCommon.Widgets
+import "PortWatchModel.js" as Model
 
 Item {
     id: root
 
     property var build: null
+    property var modsModel: null
     property var openUrlFn: null
 
     signal backRequested
@@ -21,6 +23,7 @@ Item {
     readonly property bool canReport: hasBuild && build.canReport !== false && isSafeUrl(build.reportUrl)
     readonly property string codeLabel: hasBuild && textOf(build.codeHostLabel).length > 0 ? textOf(build.codeHostLabel) : "GitHub"
     readonly property string nextMode: hasBuild ? textOf(build.nextMode) : ""
+    readonly property string modsText: hasBuild ? Model.labModsText(modsModel, build) : ""
     readonly property bool hasStatsLink: hasBuild && isSafeUrl(build.statsUrl)
     readonly property bool hasFpsLink: hasBuild && isSafeUrl(build.fpsUrl)
     readonly property bool hasCodeLink: hasBuild && isSafeUrl(build.openUrl)
@@ -995,6 +998,16 @@ Item {
                                     }
                                 }
                             }
+                        }
+
+                        StyledText {
+                            id: modsLine
+                            visible: root.modsText.length > 0
+                            width: parent.width
+                            text: root.modsText
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.onSurfaceVariant
+                            wrapMode: Text.WordWrap
                         }
 
                         Flow {

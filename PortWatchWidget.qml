@@ -838,6 +838,7 @@ PluginComponent {
                     visible: popout.selectedLabBuild !== null
                     width: parent.width
                     build: popout.selectedLabBuild
+                    modsModel: root.modsModel
                     openUrlFn: url => root.openExternalUrl(url)
 
                     onBackRequested: popout.selectedLabId = ""

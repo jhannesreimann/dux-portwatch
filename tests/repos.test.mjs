@@ -160,7 +160,9 @@ test("S1 and S2: empty provenOn and README-assessed efforts", () => {
 });
 
 test("S4: safeRepoUrl is the single repo helper with a positive host allowlist", () => {
-    assert.deepEqual(plain(Model.REPO_HOSTS), ["codeberg.org", "gitlab.com", "codefloe.com"]);
+    assert.deepEqual(plain(Model.REPO_HOSTS), { "codeberg.org": "Codeberg", "gitlab.com": "GitLab", "codefloe.com": "Codefloe" });
+    assert.equal(Model.safeRepoUrl("constructor/o/n"), "");
+    assert.equal(Model.safeRepoUrl("__proto__/o/n"), "");
     assert.equal(Model.safeRepoUrl("Org/name"), "https://github.com/Org/name");
     assert.equal(Model.safeRepoUrl("Org/name", "main"), "https://github.com/Org/name");
     assert.equal(Model.safeRepoUrl("Org/name", "dev/x"), "https://github.com/Org/name/tree/dev%2Fx");
@@ -187,10 +189,14 @@ test("S4: safeRepoUrl is the single repo helper with a positive host allowlist",
     ])
         assert.equal(Model.safeRepoUrl(bad), "", String(bad));
 
-    assert.equal(Model.safeGitHubUrl("Org/name", "dev"), "https://github.com/Org/name/tree/dev");
-    assert.equal(Model.safeGitHubUrl("codeberg.org/o/n"), "");
+    assert.equal(Model.safeRepoUrl("Org/name", "dev"), "https://github.com/Org/name/tree/dev");
+    assert.equal(Model.safeRepoUrl("codeberg.org/o/n", "dev"), "https://codeberg.org/o/n");
+    assert.equal(typeof Model.safeGitHubUrl, "undefined");
     assert.equal(Model.repoLinkLabel("Org/name"), "GitHub");
-    assert.equal(Model.repoLinkLabel("codeberg.org/o/n"), "codeberg.org");
+    assert.equal(Model.repoLinkLabel("codeberg.org/o/n"), "Codeberg");
+    assert.equal(Model.repoLinkLabel("gitlab.com/o/n"), "GitLab");
+    assert.equal(Model.repoLinkLabel("codefloe.com/o/n"), "Codefloe");
+    assert.equal(Model.repoLinkLabel("git.larpcity.xyz/o/n"), "");
     assert.equal(Model.repoLinkLabel("x"), "");
 
     const m = Model.buildModel({ efforts: [effort("berg", { repo: "codeberg.org/o/n" }), effort("gh", {})] }, false, NOW);
@@ -198,7 +204,7 @@ test("S4: safeRepoUrl is the single repo helper with a positive host allowlist",
     assert.equal(berg.isPrivate, false);
     assert.equal(berg.openUrl, "https://codeberg.org/o/n");
     assert.equal(berg.isGitHubLink, false);
-    assert.equal(berg.repoLinkLabel, "codeberg.org");
+    assert.equal(berg.repoLinkLabel, "Codeberg");
     assert.equal(berg.displayRepo, "codeberg.org/o/n");
     assert.ok(m.raceItems.some((e) => e.id === "berg"));
     const gh = m.items.find((e) => e.id === "gh");

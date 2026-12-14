@@ -297,7 +297,7 @@ Item {
                     }
 
                     Rectangle {
-                        visible: (rowCard.effort.labScoreText || "").length > 0
+                        visible: (rowCard.effort.labBadgeText || "").length > 0
                         width: labPillText.implicitWidth + Theme.spacingS
                         height: Math.max(Theme.iconSizeMedium, labPillText.implicitHeight + Theme.spacingXXS * 2)
                         radius: Theme.cornerRadiusS
@@ -307,7 +307,7 @@ Item {
                         StyledText {
                             id: labPillText
                             anchors.centerIn: parent
-                            text: "Lab " + (rowCard.effort.labScoreText || "")
+                            text: rowCard.effort.labBadgeText || ""
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: Theme.onSecondaryContainer

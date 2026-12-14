@@ -240,7 +240,10 @@ const NEEDS = ["short-hi", "whiplash-nvidia", "short-mid-a", "short-mid-b", "sho
         "evilcodefloe.com/a/b", "CODEFLOE.COM/a/b", "constructor/a/b", "__proto__/a/b", "codefloe.com/a b/c", "", null, undefined, 7])
         assert.equal(L(bad).url, "", "no link for " + bad);
     assert.equal(L("codefloe.com/a").url, "", "GitHub owners cannot contain dots");
-    eq(plain(Model.LAB_CODE_HOSTS), { "codeberg.org": "Codeberg", "codefloe.com": "Codefloe", "gitlab.com": "GitLab" });
+    eq(plain(Model.REPO_HOSTS), { "codeberg.org": "Codeberg", "gitlab.com": "GitLab", "codefloe.com": "Codefloe" });
+    assert.equal(typeof Model.LAB_CODE_HOSTS, "undefined");
+    assert.equal(L("codefloe.com/.../b").url, "");
+    eq(L("gitlab.com/o/n"), { url: "https://gitlab.com/o/n", label: "gitlab.com/o/n", hostLabel: Model.repoLinkLabel("gitlab.com/o/n"), isGitHub: false });
 
     const item = Model.buildLabModel({ builds: { d: { name: "D", repo: "codefloe.com/T/D", status: "testing", testers: 0 } } }, null, null, {}, NOW);
     const d = item.needsItems.find((i) => i.id === "d");
@@ -352,11 +355,11 @@ const NEEDS = ["short-hi", "whiplash-nvidia", "short-mid-a", "short-mid-b", "sho
     eq(ids(lab.teamBuildItems), ["whiplash-nvidia"]);
     assert.ok(lab.retiredItems.some((i) => i.id === "whiplash-amd" && i.isTeamBuild));
     eq(Object.keys(lab.byEffortId).sort(), ["nolab-effort", "top-effort"]);
-    eq(plain(lab.byEffortId["top-effort"]), { id: "top", name: "top", score: 70, scoreText: "70%", rt: "off", rtLabel: "RT off", testers: 120, qualified: true });
-    eq(plain(lab.byEffortId["nolab-effort"]), { id: "nolab", name: "nolab", score: null, scoreText: "", rt: "", rtLabel: "", testers: 0, qualified: false });
+    eq(plain(lab.byEffortId["top-effort"]), { id: "top", name: "top", score: 70, scoreText: "70%", rt: "off", rtLabel: "RT off", testers: 120, qualified: true, scoreSoFarText: "70%" });
+    eq(plain(lab.byEffortId["nolab-effort"]), { id: "nolab", name: "nolab", score: null, scoreText: "", rt: "", rtLabel: "", testers: 0, qualified: false, scoreSoFarText: "—" });
     const keys = Object.keys(lab.byRepo);
     assert.ok(keys.every((k) => k === k.toLowerCase()));
-    eq(plain(lab.byRepo["larpcity/larp"]), { id: "cnf", name: "LarpCity", score: 90.5, scoreText: "90.5%", rt: "off", rtLabel: "RT off", testers: 30, qualified: true });
+    eq(plain(lab.byRepo["larpcity/larp"]), { id: "cnf", name: "LarpCity", score: 90.5, scoreText: "90.5%", rt: "off", rtLabel: "RT off", testers: 30, qualified: true, scoreSoFarText: "90.5%" });
     assert.equal(lab.byRepo["org/onbar-wait"].id, "onbar-wait");
     assert.equal(lab.byRepo["org/short-hi"].qualified, false);
     assert.equal(lab.byRepo["org/fresh"].id, "fresh");
@@ -414,4 +417,51 @@ const NEEDS = ["short-hi", "whiplash-nvidia", "short-mid-a", "short-mid-b", "sho
     for (const bad of [null, undefined, "", "{", "[]", 5, [], {}, { builds: [] }, { builds: "x" }])
         assert.equal(Model.labCommunityFromCache(bad), null, JSON.stringify(bad));
     assert.equal(Model.isLabCommunity({ builds: {} }), true);
+}
+
+// Repos-tab Lab badges: effort id, then the ids it absorbed when deduped, then its GitHub repo (byRepo)
+{
+    const t = {
+        updated: "2026-12-14T15:17:00Z",
+        efforts: [
+            { id: "by-id", name: "By id", repo: "Other/thing", tier: "tracked", gta: playable },
+            { id: "kept", name: "Kept", repo: "Dup/Repo", tier: "tracked", gta: playable, assessedAt: "2026-12-11T00:00:00Z" },
+            { id: "dropped", name: "Dropped", repo: "Dup/Repo", tier: "tracked", gta: playable, assessedAt: "2026-12-01T00:00:00Z" },
+            { id: "by-repo", name: "By repo", repo: "ORG/Top", tier: "tracked", gta: playable },
+            { id: "needs-repo", name: "Needs", repo: "org/short-hi", tier: "tracked", gta: playable },
+            { id: "retired-repo", name: "Retired", repo: "Org/retired-a", tier: "tracked", gta: playable },
+            { id: "hosted", name: "Hosted", repo: "codeberg.org/Org/top", tier: "tracked", gta: playable },
+            { id: "none", name: "None", repo: null, tier: "tracked", gta: playable }
+        ]
+    };
+    const c = JSON.parse(JSON.stringify(fx.community));
+    c.builds["onbar-wait"].effortId = "by-id";
+    c.builds["tie-z"].effortId = "dropped";
+    const d = Model.buildDashboardModel(t, c, fx.api, {}, NOW);
+    const by = (id) => d.tracker.items.find((e) => e.id === id);
+    eq(plain(d.tracker.aliases), { dropped: "kept" });
+    eq(["by-id", "kept", "by-repo", "needs-repo", "retired-repo", "hosted", "none"].map((id) => by(id).labBuildId),
+        ["onbar-wait", "tie-z", "top", "short-hi", "", "", ""]);
+    eq([by("by-repo").labBadgeText, by("by-repo").labDetailText], ["Lab 70%", "Community Lab score: 70% • RT off • 120 testers"]);
+    eq([by("needs-repo").labBadgeText, by("needs-repo").labDetailText], ["Lab · needs testers", "PortWatch Lab: needs testers • 66.6% so far • RT on • 34 testers"]);
+    eq([by("none").labBadgeText, by("none").labDetailText], ["", ""]);
+    assert.equal(Model.labLinkForRepo(d.lab.byRepo, "org/TOP").id, "top");
+    for (const bad of ["codeberg.org/org/top", "org.x/top", "constructor", "", null])
+        assert.equal(Model.labLinkForRepo(d.lab.byRepo, bad), null, String(bad));
+    assert.equal(Model.labLinkForRepo(null, "org/top"), null);
+}
+
+// Lab details: "Mods that work here" from settled works verdicts, never on retired builds
+{
+    const mods = { worksIndex: { cnf: ["A", "B", "C", "D", "E"], top: ["Solo"], "retired-a": ["X"], empty: [] } };
+    const lab = Model.buildLabModel(fx.community, fx.api, fx.tracker, {}, NOW);
+    const item = (id) => lab.rankedItems.concat(lab.needsItems, lab.retiredItems).find((i) => i.id === id);
+    assert.equal(Model.labModsText(mods, item("cnf")), "Mods that work here: 5 · A, B, C and 2 more");
+    assert.equal(Model.labModsText(mods, item("top")), "Mods that work here: 1 · Solo");
+    assert.equal(Model.labModsText(mods, item("retired-a")), "");
+    assert.equal(Model.labModsText(mods, item("onbar-wait")), "");
+    assert.equal(Model.labModsText(mods, { id: "empty" }), "");
+    assert.equal(Model.labModsText(null, item("cnf")), "");
+    assert.equal(Model.labModsText(mods, null), "");
+    assert.equal(Model.labModsText({ worksIndex: { cnf: ["A", "B", "C"] } }, item("cnf")), "Mods that work here: 3 · A, B, C");
 }
