@@ -49,10 +49,10 @@ PluginSettings {
             SelectionSetting {
                 settingKey: "topBarSource"
                 label: "Top Bar Score Source"
-                description: "Choose whether the DankBar pill follows PortWatch Lab community scores (site default) or code-milestone tracker scores"
+                description: "Choose whether the DankBar pill follows PortWatch Lab community scores (site default) or the Repos tab, which lists the tracker.json efforts: README claims, not tests. The site stopped showing this list on 2026-12-06."
                 options: [
                     { label: "PortWatch Lab (Community-tested)", value: "lab" },
-                    { label: "Repo Tracker (Code milestones)", value: "tracker" }
+                    { label: "Repo Tracker (README claims, not tested)", value: "tracker" }
                 ]
                 defaultValue: "lab"
             }

@@ -697,7 +697,7 @@ const labTracker = {
     for (let i = 1; i <= 20; i++)
         changes.push({ date: "2026-11-" + String(i).padStart(2, "0"), kind: "new", text: "Change " + i });
     const raw = {
-        exe: { status: "released", expected: "2026-11-23", releasedAt: "2026-11-23T14:36:00Z", by: "Someone", note: "Out", source: "https://www.example.com/article" },
+        exe: { status: "released", expected: "2026-11-23", releasedAt: "2026-11-23T14:36:00Z", by: "Someone", note: "Out", source: "https://www.xda-developers.com/article" },
         teamBars: [],
         changes: changes,
         news: [
@@ -711,7 +711,7 @@ const labTracker = {
     assert.equal(a.valid, true);
     assert.equal(a.exe.released, true);
     assert.equal(a.exe.statusLabel, "Released");
-    assert.equal(a.exe.sourceUrl, "https://www.example.com/article");
+    assert.equal(a.exe.sourceUrl, "https://www.xda-developers.com/article");
     assert.equal(a.exe.releasedAgo, "7d ago");
     assert.equal(a.changes.length, 15);
     assert.equal(a.changes[0].text, "Change 20");

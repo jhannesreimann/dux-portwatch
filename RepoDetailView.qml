@@ -181,7 +181,11 @@ Item {
             }
 
             Item {
-                width: Math.max(0, parent.width - backBtn.width - (storyBtn.visible ? storyBtn.width + Theme.spacingS : 0) - openRepoBtn.width - Theme.spacingS * 2)
+                width: Math.max(0, parent.width - backBtn.width
+                    - (storyBtn.visible ? storyBtn.width + Theme.spacingS : 0)
+                    - (dmcaBtn.visible ? dmcaBtn.width + Theme.spacingS : 0)
+                    - (openRepoBtn.visible ? openRepoBtn.width + Theme.spacingS : 0)
+                    - Theme.spacingS)
                 height: Theme.outlineWidth
             }
 
@@ -199,9 +203,22 @@ Item {
             }
 
             DButton {
+                id: dmcaBtn
+                visible: root.effort !== null && (root.effort.dmcaUrl || "").length > 0
+                text: "DMCA notice"
+                iconName: "gavel"
+                variant: "outlined"
+                buttonHeight: Theme.buttonHeightXS
+                onClicked: {
+                    if (root.effort && root.openUrlFn)
+                        root.openUrlFn(root.effort.dmcaUrl);
+                }
+            }
+
+            DButton {
                 id: openRepoBtn
                 visible: root.effort !== null && root.effort.openUrl.length > 0
-                text: "GitHub"
+                text: root.effort && (root.effort.repoLinkLabel || "").length > 0 ? root.effort.repoLinkLabel : "GitHub"
                 iconName: "open_in_new"
                 variant: "tonal"
                 buttonHeight: Theme.buttonHeightXS
@@ -346,7 +363,9 @@ Item {
 
                             MetricTile {
                                 width: metricRow.tileW
-                                label: root.effort && root.effort.isPrivate ? "Visibility" : "GitHub Stars"
+                                label: root.effort && root.effort.isPrivate
+                                    ? "Visibility"
+                                    : (root.effort && (root.effort.repoLinkLabel || "GitHub") !== "GitHub" ? "Stars" : "GitHub Stars")
                                 value: root.effort
                                     ? (root.effort.isPrivate ? "Private code" : ("★ " + root.effort.starsText))
                                     : "—"
@@ -421,8 +440,10 @@ Item {
                                     }
                                     if (root.effort.verification)
                                         tags.push(root.effort.verification);
+                                    if (root.effort.assessedText)
+                                        tags.push(root.effort.assessedText);
                                     if (root.effort.repoMissing && !root.effort.nuked)
-                                        tags.push("Repo gone (404)");
+                                        tags.push(root.effort.repoGoneLabel || "Repo gone (404)");
                                     if (root.effort.repoArchived)
                                         tags.push("Archived");
                                     if (root.effort.pushedAgo)
