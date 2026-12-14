@@ -276,17 +276,111 @@ function scoreEffort(effort) {
     };
 }
 
-function isPrivateBuild(effort) {
-    return !(typeof effort.repo === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(effort.repo));
+var REPO_HOSTS = ["codeberg.org", "gitlab.com", "codefloe.com"];
+
+function repoParts(repo) {
+    if (typeof repo !== "string")
+        return null;
+    const parts = repo.split("/");
+    let host = "github.com";
+    if (parts.length === 3 && REPO_HOSTS.indexOf(parts[0]) !== -1)
+        host = parts.shift();
+    if (parts.length !== 2 || !REPO_RE.test(parts[0] + "/" + parts[1]))
+        return null;
+    if (/^\.+$/.test(parts[0]) || /^\.+$/.test(parts[1]))
+        return null;
+    if (host === "github.com" && parts[0].indexOf(".") !== -1)
+        return null;
+    return { host: host, owner: parts[0], name: parts[1] };
+}
+
+function safeRepoUrl(repo, branch) {
+    const p = repoParts(repo);
+    if (!p)
+        return "";
+    const base = "https://" + p.host + "/" + p.owner + "/" + p.name;
+    if (p.host === "github.com" && branch && branch !== "main" && branch !== "master")
+        return base + "/tree/" + encodeURIComponent(String(branch));
+    return base;
 }
 
 function safeGitHubUrl(repo, branch) {
-    if (typeof repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))
+    const p = repoParts(repo);
+    return p && p.host === "github.com" ? safeRepoUrl(repo, branch) : "";
+}
+
+function repoLinkLabel(repo) {
+    const p = repoParts(repo);
+    if (!p)
         return "";
-    const base = "https://github.com/" + repo;
-    if (branch && branch !== "main" && branch !== "master")
-        return base + "/tree/" + encodeURIComponent(branch);
-    return base;
+    return p.host === "github.com" ? "GitHub" : p.host;
+}
+
+function isPrivateBuild(effort) {
+    return repoParts(effort.repo) === null;
+}
+
+function splitHttpsUrl(url) {
+    if (typeof url !== "string" || !/^https:\/\/[^\s"'<>\\]+$/.test(url))
+        return null;
+    const m = /^https:\/\/([a-z0-9.-]+)([/?#].*)?$/.exec(url);
+    if (!m || !isLinkPathSafe(m[2]))
+        return null;
+    return { host: m[1], rest: m[2] || "" };
+}
+
+var PROOF_HOSTS = ["youtube.com", "www.youtube.com", "youtu.be", "v.redd.it", "rumble.com", "x.com", "portwatch-vi.xyz", "www.portwatch-vi.xyz"];
+var PROOF_REPO_PATHS = /^(|[?#].*|\/(blob|tree|issues|pull|discussions|wiki|assets|commit)([/?#].*)?)$/;
+
+function safeProofUrl(url, repo) {
+    const u = splitHttpsUrl(url);
+    if (!u)
+        return "";
+    if (PROOF_HOSTS.indexOf(u.host) !== -1)
+        return url;
+    const p = repoParts(repo);
+    if (u.host !== "github.com" || !p || p.host !== "github.com")
+        return "";
+    const own = "/" + p.owner.toLowerCase() + "/" + p.name.toLowerCase();
+    const rest = u.rest.toLowerCase();
+    if (rest !== own && rest.indexOf(own + "/") !== 0 && rest.indexOf(own + "?") !== 0 && rest.indexOf(own + "#") !== 0)
+        return "";
+    return PROOF_REPO_PATHS.test(u.rest.slice(own.length)) ? url : "";
+}
+
+var EXE_SOURCE_HOSTS = ["www.xda-developers.com", "portwatch-vi.xyz", "www.portwatch-vi.xyz"];
+
+function safeExeSourceUrl(url) {
+    const u = splitHttpsUrl(url);
+    return u && EXE_SOURCE_HOSTS.indexOf(u.host) !== -1 ? url : "";
+}
+
+function urlHostText(url) {
+    const u = splitHttpsUrl(url);
+    return u ? u.host.replace(/^www\./, "") : "";
+}
+
+function safeDmcaUrl(url) {
+    const u = splitHttpsUrl(url);
+    if (!u)
+        return "";
+    if (u.host === "portwatch-vi.xyz" || u.host === "www.portwatch-vi.xyz")
+        return u.rest.indexOf("/") === 0 ? url : "";
+    return u.host === "github.com" && /^\/github\/dmca\/./.test(u.rest) ? url : "";
+}
+
+function shortDayText(d) {
+    if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(d))
+        return "";
+    const ms = Date.parse(d.slice(0, 10) + "T12:00:00Z");
+    if (!Number.isFinite(ms))
+        return "";
+    const dt = new Date(ms);
+    return dt.getUTCDate() + " " + MONTHS_SHORT[dt.getUTCMonth()];
+}
+
+function hasLetterOrDigit(s) {
+    return /[0-9A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(s);
 }
 
 function safeHttpsUrl(url) {
@@ -449,11 +543,29 @@ function labLinkFor(labByEffortId, effortId) {
     return entry && typeof entry === "object" ? entry : null;
 }
 
-function normalizeEffort(effort, nameById, nowMs, labByEffortId) {
+function repoGoneInfo(stats) {
+    if (stats.missing !== true)
+        return { missing: false, dmca: false, label: "", dmcaUrl: "" };
+    const status = Number(stats.missingStatus) || 0;
+    const dmcaObj = stats.dmca && typeof stats.dmca === "object" && !isList(stats.dmca) ? stats.dmca : null;
+    const isDmca = status === 451 || dmcaObj !== null;
+    const day = dmcaObj ? shortDayText(dmcaObj.date) : "";
+    return {
+        missing: true,
+        dmca: isDmca,
+        label: isDmca ? ("DMCA'd" + (day ? " " + day : "")) : "Repo gone (" + (status > 0 ? status : 404) + ")",
+        dmcaUrl: dmcaObj ? safeDmcaUrl(dmcaObj.url) : ""
+    };
+}
+
+function normalizeEffort(effort, nameById, nowMs, labByEffortId, aliasIds) {
     const scored = scoreEffort(effort);
     const isPriv = isPrivateBuild(effort);
     const gta = effort.gta || {};
-    const stats = effort.stats || {};
+    const stats = effort.stats && typeof effort.stats === "object" ? effort.stats : {};
+    const gone = repoGoneInfo(stats);
+    const autoAssessed = effort.assessedBy === "claude";
+    const assessedDay = shortDayText(effort.assessedAt);
     const fps = Number(gta.fps) || 0;
     const stabKey = stabilityKey(gta.stability);
     const stabLabel = (STABILITY[stabKey] || STABILITY.unknown).label;
@@ -467,12 +579,18 @@ function normalizeEffort(effort, nameById, nowMs, labByEffortId) {
         basedOnText = "Based on " + names.join(", ");
     }
 
-    const ghUrl = safeGitHubUrl(effort.repo, effort.branch);
-    const openUrl = ghUrl;
-    const proofUrl = effort.proof ? safeHttpsUrl(effort.proof.url) : "";
+    const repoUrl = safeRepoUrl(effort.repo, effort.branch);
+    const parts = repoParts(effort.repo);
+    const isGitHub = !!parts && parts.host === "github.com";
+    const openUrl = gone.missing ? "" : repoUrl;
+    const proofUrl = effort.proof && typeof effort.proof === "object" ? safeProofUrl(effort.proof.url, effort.repo) : "";
     const breakdown = buildBreakdown(effort, scored);
-    const lab = labLinkFor(labByEffortId, effort.id);
+    let lab = labLinkFor(labByEffortId, effort.id);
+    const aliases = isList(aliasIds) ? toArray(aliasIds) : [];
+    for (let i = 0; !lab && i < aliases.length; i++)
+        lab = labLinkFor(labByEffortId, aliases[i]);
     const labScore = lab ? finiteOrNull(lab.score) : null;
+    const provenOn = effort.provenOn && hasLetterOrDigit(String(effort.provenOn)) ? String(effort.provenOn) : "";
 
     return {
         id: String(effort.id || ""),
@@ -494,7 +612,10 @@ function normalizeEffort(effort, nameById, nowMs, labByEffortId) {
         approach: String(effort.approach || ""),
         target: String(effort.target || ""),
         summary: String(effort.summary || ""),
-        provenOn: effort.provenOn ? String(effort.provenOn) : "",
+        provenOn: provenOn,
+        autoAssessed: autoAssessed,
+        assessedAt: typeof effort.assessedAt === "string" ? effort.assessedAt : "",
+        assessedText: autoAssessed ? ("From README (auto-assessed" + (assessedDay ? " " + assessedDay : "") + ")") : "",
         verification: verificationLabel(effort.verification),
         score: scored.score,
         scoreText: formatScore(scored.score),
@@ -514,12 +635,16 @@ function normalizeEffort(effort, nameById, nowMs, labByEffortId) {
         forksText: formatCompactCount(stats.forks),
         commits7d: Number(stats.commits7d) || 0,
         openIssues: Number(stats.openIssues) || 0,
-        repoMissing: stats.missing === true,
+        repoMissing: gone.missing,
+        repoDmca: gone.dmca,
+        repoGoneLabel: gone.label,
+        dmcaUrl: gone.dmcaUrl,
         repoArchived: stats.archived === true,
         pushedAgo: formatAgo(stats.pushedAt, nowMs),
         pushedAtMs: parseMs(stats.pushedAt),
         openUrl: openUrl,
-        isGitHubLink: ghUrl.length > 0,
+        isGitHubLink: isGitHub && openUrl.length > 0,
+        repoLinkLabel: openUrl.length > 0 ? repoLinkLabel(effort.repo) : "",
         storyUrl: safeNewsUrl(effort.link),
         proofUrl: proofUrl,
         proofLabel: effort.proof && effort.proof.label ? String(effort.proof.label) : "Watch proof",
@@ -544,29 +669,90 @@ function compareByScore(a, b) {
     return a.name.localeCompare(b.name);
 }
 
+function effortGoneRank(e) {
+    if (e.nuked)
+        return 2;
+    return e.repoMissing ? 1 : 0;
+}
+
 function compareEfforts(a, b) {
-    if (a.nuked !== b.nuked)
-        return a.nuked ? 1 : -1;
+    const gone = effortGoneRank(a) - effortGoneRank(b);
+    if (gone !== 0)
+        return gone;
     return compareByScore(a, b);
 }
 
 const EFFORT_SORTS = {
     score: compareEfforts,
     stars: (a, b) => {
-        if (a.nuked !== b.nuked)
-            return a.nuked ? 1 : -1;
+        const gone = effortGoneRank(a) - effortGoneRank(b);
+        if (gone !== 0)
+            return gone;
         if (b.stars !== a.stars)
             return b.stars - a.stars;
         return compareByScore(a, b);
     },
     active: (a, b) => {
-        if (a.nuked !== b.nuked)
-            return a.nuked ? 1 : -1;
+        const gone = effortGoneRank(a) - effortGoneRank(b);
+        if (gone !== 0)
+            return gone;
         if (b.pushedAtMs !== a.pushedAtMs)
             return b.pushedAtMs - a.pushedAtMs;
         return compareByScore(a, b);
     }
 };
+
+function dedupeEfforts(list) {
+    const kept = [];
+    const slotByKey = {};
+    const aliases = {};
+    for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!e || typeof e !== "object")
+            continue;
+        const p = repoParts(e.repo);
+        if (!p) {
+            kept.push(e);
+            continue;
+        }
+        const key = (p.host + "/" + p.owner + "/" + p.name).toLowerCase() + "#" + (typeof e.branch === "string" ? e.branch : "");
+        if (!Object.prototype.hasOwnProperty.call(slotByKey, key)) {
+            slotByKey[key] = kept.length;
+            kept.push(e);
+            continue;
+        }
+        const slot = slotByKey[key];
+        const prev = kept[slot];
+        if (parseMs(e.assessedAt) >= parseMs(prev.assessedAt)) {
+            kept[slot] = e;
+            if (prev.id)
+                aliases[String(prev.id)] = String(e.id || "");
+        } else if (e.id) {
+            aliases[String(e.id)] = String(prev.id || "");
+        }
+    }
+    const keys = Object.keys(aliases);
+    for (let i = 0; i < keys.length; i++) {
+        let target = aliases[keys[i]];
+        for (let hops = 0; hops < keys.length && Object.prototype.hasOwnProperty.call(aliases, target); hops++)
+            target = aliases[target];
+        aliases[keys[i]] = target;
+    }
+    return { efforts: kept, aliases: aliases };
+}
+
+function findTrackerItem(trackerModel, effortId) {
+    if (!effortId || !trackerModel || !isList(trackerModel.items))
+        return null;
+    const aliases = trackerModel.aliases || {};
+    const id = Object.prototype.hasOwnProperty.call(aliases, effortId) ? aliases[effortId] : effortId;
+    const items = trackerModel.items;
+    for (let i = 0; i < items.length; i++) {
+        if (items[i].id === id)
+            return items[i];
+    }
+    return null;
+}
 
 function withRanks(list) {
     const out = [];
@@ -590,6 +776,7 @@ function emptyTrackerModel() {
     return {
         valid: false,
         items: [],
+        aliases: {},
         raceItems: [],
         allTrackedItems: [],
         watchlistItems: [],
@@ -658,9 +845,18 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
             nameById[e.id] = e.name || e.id;
     }
 
-    const normalized = toArray(rawData.efforts)
-        .filter(e => e && typeof e === "object")
-        .map(e => normalizeEffort(e, nameById, now, opts.labByEffortId || null));
+    const deduped = dedupeEfforts(toArray(rawData.efforts));
+    const aliasIdsByKept = {};
+    const aliasKeys = Object.keys(deduped.aliases);
+    for (let i = 0; i < aliasKeys.length; i++) {
+        const target = deduped.aliases[aliasKeys[i]];
+        if (!Object.prototype.hasOwnProperty.call(aliasIdsByKept, target))
+            aliasIdsByKept[target] = [];
+        aliasIdsByKept[target].push(aliasKeys[i]);
+    }
+    const normalized = deduped.efforts
+        .map(e => normalizeEffort(e, nameById, now, opts.labByEffortId || null,
+            Object.prototype.hasOwnProperty.call(aliasIdsByKept, String(e.id || "")) ? aliasIdsByKept[String(e.id || "")] : []));
     normalized.sort(compareEfforts);
 
     const fullRace = withRanks(normalized.filter(e => e.tier === "tracked" && ((!e.isPrivate && !e.nuked) || e.nukedShow)));
@@ -682,8 +878,8 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
     const allTrackedItems = sortedBy(withRanks(normalized.filter(e => e.tier === "tracked")), sortKey);
     const watchlistItems = sortedBy(withRanks(normalized.filter(e => e.tier === "watchlist" && !e.nuked)), sortKey);
 
-    const activeTracked = withRanks(normalized.filter(e => e.tier === "tracked" && !e.nuked));
-    const publicActive = fullRace.filter(e => !e.nuked);
+    const activeTracked = withRanks(normalized.filter(e => e.tier === "tracked" && !e.nuked && !e.repoMissing));
+    const publicActive = fullRace.filter(e => !e.nuked && !e.repoMissing);
     const topPublic = publicActive.length > 0 ? publicActive[0] : null;
     const topOverall = activeTracked.length > 0 ? activeTracked[0] : null;
     const barLeader = includePrivateInTop ? (topOverall || topPublic) : (topPublic || topOverall);
@@ -696,6 +892,7 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
     return {
         valid: true,
         items: normalized,
+        aliases: deduped.aliases,
         raceItems: raceItems,
         allTrackedItems: allTrackedItems,
         watchlistItems: watchlistItems,
@@ -710,6 +907,52 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
         barLeader: barLeader,
         updatedIso: String(rawData.updated || ""),
         updatedAgo: formatAgo(rawData.updated, now)
+    };
+}
+
+var TRACKER_EFFORT_KEYS = ["id", "name", "repo", "branch", "tier", "byline", "evidence", "basedOn", "gpu", "approach", "target",
+    "summary", "provenOn", "verification", "highlights", "blockers", "groundwork", "gta", "nuked", "stats", "link", "proof",
+    "manualScore", "assessedBy", "assessedAt"];
+var TRACKER_STATS_KEYS = ["stars", "forks", "commits7d", "openIssues", "missing", "missingStatus", "dmca", "archived", "pushedAt"];
+var TRACKER_NEWS_KEYS = ["id", "title", "dek", "category", "date", "publishedAt"];
+var TRACKER_CHANGES_KEPT = 15;
+
+function pickKeys(obj, keys) {
+    const out = {};
+    if (!obj || typeof obj !== "object" || isList(obj))
+        return out;
+    for (let i = 0; i < keys.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(obj, keys[i]) && obj[keys[i]] !== undefined)
+            out[keys[i]] = obj[keys[i]];
+    }
+    return out;
+}
+
+function compactTrackerData(parsed) {
+    const raw = parsed && typeof parsed === "object" ? parsed : {};
+    const efforts = (isList(raw.efforts) ? toArray(raw.efforts) : [])
+        .filter(e => e && typeof e === "object" && !isList(e))
+        .map(e => {
+            const out = pickKeys(e, TRACKER_EFFORT_KEYS);
+            if (out.stats && typeof out.stats === "object")
+                out.stats = pickKeys(out.stats, TRACKER_STATS_KEYS);
+            return out;
+        });
+    const changes = (isList(raw.changes) ? toArray(raw.changes) : [])
+        .filter(c => c && typeof c === "object" && c.text)
+        .slice(-TRACKER_CHANGES_KEPT)
+        .map(c => pickKeys(c, ["date", "kind", "text"]));
+    const news = (isList(raw.news) ? toArray(raw.news) : [])
+        .filter(n => n && typeof n === "object" && n.title)
+        .map(n => pickKeys(n, TRACKER_NEWS_KEYS));
+    return {
+        updated: raw.updated || "",
+        efforts: efforts,
+        nukedBuilds: raw.nukedBuilds || [],
+        teamBars: raw.teamBars || [],
+        exe: raw.exe || null,
+        changes: changes,
+        news: news
     };
 }
 
@@ -2066,11 +2309,54 @@ function pinnedTextOf(text) {
     return typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim().slice(0, PINNED_MAX) : "";
 }
 
+var PINNED_CTA_TITLE_MAX = 40;
+var PINNED_CTA_TEXT_MAX = 240;
+var PINNED_CTA_LABEL_MAX = 40;
+var PINNED_CTA_URL_MAX = 500;
+var PINNED_DOWNLOAD_RE = /\/(releases|archive|raw|download|attachments)([/?#]|$)|\.(exe|msi|zip|7z|rar|tar|gz|xz|apk|iso|bin)([?#]|$)/i;
+
+function pinnedCtaUrl(url) {
+    return isPinnedLinkAllowed(url) && !PINNED_DOWNLOAD_RE.test(url) ? url : "";
+}
+
+function pinnedCtaCacheOf(raw) {
+    if (!raw || typeof raw !== "object" || isList(raw))
+        return null;
+    const str = (v, max) => typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "";
+    const out = {
+        title: str(raw.title, PINNED_CTA_TITLE_MAX),
+        text: str(raw.text, PINNED_CTA_TEXT_MAX),
+        label: str(raw.label, PINNED_CTA_LABEL_MAX),
+        url: str(raw.url, PINNED_CTA_URL_MAX)
+    };
+    return out.label && /^https:\/\/[^\s"'<>]+$/i.test(out.url) ? out : null;
+}
+
+function parsePinnedCta(raw) {
+    const c = pinnedCtaCacheOf(raw);
+    if (!c)
+        return null;
+    const url = pinnedCtaUrl(c.url);
+    const title = pinnedPlainText(c.title.replace(/\s+/g, " "));
+    if (!title && !c.text && !url)
+        return null;
+    return {
+        title: title,
+        text: c.text,
+        richText: pinnedRichText(c.text),
+        plainText: pinnedPlainText(c.text),
+        label: pinnedPlainText(c.label.replace(/\s+/g, " ")),
+        url: url,
+        hasButton: url.length > 0
+    };
+}
+
 function parsePinned(raw, nowMs) {
     if (!raw || typeof raw !== "object" || isList(raw) || raw.show === false)
         return null;
     const text = pinnedTextOf(raw.text);
-    if (text.length === 0)
+    const cta = parsePinnedCta(raw.cta);
+    if (text.length === 0 && !cta)
         return null;
     const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
     const name = (rawName || PINNED_DEFAULT_NAME).slice(0, PINNED_NAME_MAX);
@@ -2082,9 +2368,235 @@ function parsePinned(raw, nowMs) {
         text: text,
         richText: pinnedRichText(text),
         plainText: pinnedPlainText(text),
+        cta: cta,
         updatedIso: updated,
         updatedAgo: formatAgo(updated, now)
     };
+}
+
+var MODS_PAGE = PORTWATCH_SITE + "/mods/";
+var MODS_WORKS_MIN = 3;
+var MODS_CACHE_VERSION = 1;
+var MODS_CACHE_TOP = 12;
+var MODS_MORE = 4;
+var MODS_NAMES_PER_BUILD = 50;
+var MODS_ID_RE = /^[a-z0-9-]{1,64}$/;
+var MODS_BUILD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+var MODS_CATEGORIES = [
+    { key: "launchers", label: "Launchers", icon: "rocket_launch" },
+    { key: "menus", label: "Mod menus", icon: "list_alt" },
+    { key: "multiplayer", label: "Multiplayer", icon: "group" },
+    { key: "hooks", label: "Script hooks", icon: "code" },
+    { key: "graphics", label: "Graphics", icon: "palette" },
+    { key: "fixes", label: "Fixes", icon: "build" },
+    { key: "fun", label: "Fun", icon: "auto_awesome" },
+    { key: "other", label: "Other", icon: "apps" }
+];
+
+function modsCategory(key) {
+    for (let i = 0; i < MODS_CATEGORIES.length; i++) {
+        if (MODS_CATEGORIES[i].key === key)
+            return MODS_CATEGORIES[i];
+    }
+    return MODS_CATEGORIES[MODS_CATEGORIES.length - 1];
+}
+
+function modsIsCategory(key) {
+    return MODS_CATEGORIES.some(c => c.key === key);
+}
+
+function modsCats(m) {
+    const out = [];
+    const all = [m.category].concat(isList(m.also) ? toArray(m.also) : []);
+    for (let i = 0; i < all.length; i++) {
+        if (typeof all[i] === "string" && modsIsCategory(all[i]) && out.indexOf(all[i]) === -1)
+            out.push(all[i]);
+    }
+    return out;
+}
+
+function modsShown(m) {
+    return !!m && typeof m === "object" && !m.hidden && !(m.gh && typeof m.gh === "object" && m.gh.archived);
+}
+
+function modsByTrending(a, b) {
+    return (Number(!!a.stale) - Number(!!b.stale))
+        || ((Number(b.trending) || 0) - (Number(a.trending) || 0))
+        || ((Number(b.likes) || 0) - (Number(a.likes) || 0))
+        || ((Number(b.stars) || 0) - (Number(a.stars) || 0));
+}
+
+function modsVerdict(yes, n) {
+    const total = Number(n) || 0;
+    if (total <= 0)
+        return null;
+    const share = Math.max(0, Number(yes) || 0) / total;
+    const kind = share >= 0.75 ? "works" : (share <= 0.25 ? "broken" : "mixed");
+    return { kind: kind, early: total < MODS_WORKS_MIN, yes: Number(yes) || 0, n: total, share: share };
+}
+
+function modsUrl(id) {
+    return typeof id === "string" && MODS_ID_RE.test(id) ? MODS_PAGE + "#" + id : "";
+}
+
+function modsCategoryUrl(key) {
+    return typeof key === "string" && modsIsCategory(key) ? MODS_PAGE + "#cat=" + key : "";
+}
+
+function modsText(v, max) {
+    return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+function modsCount(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function normalizeModEntry(m) {
+    const gh = m.gh && typeof m.gh === "object" && !isList(m.gh) ? m.gh : {};
+    return {
+        id: typeof m.id === "string" && MODS_ID_RE.test(m.id) ? m.id : "",
+        name: modsText(m.name, 60) || modsText(m.id, 60),
+        category: typeof m.category === "string" ? m.category : "",
+        also: modsCats(m).filter(k => k !== m.category),
+        licence: modsText(gh.licence, 40),
+        likes: modsCount(m.likes),
+        stars: modsCount(gh.stars),
+        trending: Number(m.trending) || 0,
+        stale: m.stale === true,
+        blurb: modsText(gh.description, 200) || modsText(gh.lead, 200)
+    };
+}
+
+function compactModsCache(raw) {
+    const list = raw && typeof raw === "object" && isList(raw.mods) ? toArray(raw.mods) : [];
+    const shown = list.filter(modsShown).filter(m => typeof m.id === "string" && MODS_ID_RE.test(m.id));
+    const entries = shown.map(m => ({ raw: m, mod: normalizeModEntry(m) }));
+    entries.sort((a, b) => modsByTrending(a.mod, b.mod));
+    const pickId = raw && raw.pick && typeof raw.pick === "object" && typeof raw.pick.id === "string" && MODS_ID_RE.test(raw.pick.id) ? raw.pick.id : "";
+
+    const counts = {};
+    for (let i = 0; i < MODS_CATEGORIES.length; i++)
+        counts[MODS_CATEGORIES[i].key] = 0;
+    const worksIndex = {};
+    for (let i = 0; i < entries.length; i++) {
+        const cats = modsCats(entries[i].raw);
+        for (let j = 0; j < cats.length; j++)
+            counts[cats[j]]++;
+        const works = isList(entries[i].raw.works) ? toArray(entries[i].raw.works) : [];
+        for (let j = 0; j < works.length; j++) {
+            const w = works[j];
+            if (!w || typeof w !== "object" || typeof w.build !== "string" || !MODS_BUILD_RE.test(w.build))
+                continue;
+            const v = modsVerdict(w.yes, w.n);
+            if (!v || v.kind !== "works" || v.early)
+                continue;
+            if (!Object.prototype.hasOwnProperty.call(worksIndex, w.build))
+                worksIndex[w.build] = [];
+            const names = worksIndex[w.build];
+            if (names.length < MODS_NAMES_PER_BUILD && names.indexOf(entries[i].mod.name) === -1)
+                names.push(entries[i].mod.name);
+        }
+    }
+
+    const top = entries.filter(e => e.mod.id !== pickId).slice(0, MODS_CACHE_TOP).map(e => e.mod);
+    const pickEntry = pickId ? entries.find(e => e.mod.id === pickId) : null;
+    if (pickEntry) {
+        top.push(pickEntry.mod);
+        top.sort(modsByTrending);
+    }
+
+    return {
+        v: MODS_CACHE_VERSION,
+        updated: raw && typeof raw.updated === "string" ? raw.updated : "",
+        pickId: pickEntry ? pickId : "",
+        shown: entries.length,
+        mods: top,
+        counts: counts,
+        worksIndex: worksIndex
+    };
+}
+
+function modsCachedEntry(m) {
+    return {
+        id: m.id,
+        name: modsText(m.name, 60) || m.id,
+        category: typeof m.category === "string" ? m.category : "",
+        also: isList(m.also) ? toArray(m.also).filter(k => typeof k === "string" && modsIsCategory(k)) : [],
+        licence: modsText(m.licence, 40),
+        likes: modsCount(m.likes),
+        stars: modsCount(m.stars),
+        trending: Number(m.trending) || 0,
+        stale: m.stale === true,
+        blurb: modsText(m.blurb, 200)
+    };
+}
+
+function modsItemView(mod) {
+    const cats = modsCats(mod);
+    const main = modsCategory(mod.category);
+    const meta = [cats.length > 0 ? cats.map(k => modsCategory(k).label).join(" + ") : main.label];
+    if (mod.licence)
+        meta.push(mod.licence);
+    meta.push("♥ " + mod.likes);
+    meta.push("★ " + formatCompactCount(mod.stars));
+    return {
+        id: mod.id,
+        name: mod.name,
+        categoryKey: main.key,
+        categoryLabel: main.label,
+        categoriesText: meta[0],
+        icon: main.icon,
+        licence: mod.licence,
+        likes: mod.likes,
+        stars: mod.stars,
+        starsText: formatCompactCount(mod.stars),
+        blurb: mod.blurb,
+        stale: mod.stale,
+        metaText: meta.join(" · "),
+        url: modsUrl(mod.id)
+    };
+}
+
+function emptyModsModel() {
+    return { valid: false, updatedIso: "", updatedAgo: "", shown: 0, pick: null, more: [], categories: [], worksIndex: {}, pageUrl: MODS_PAGE };
+}
+
+function buildModsModel(data, nowMs) {
+    if (!data || typeof data !== "object" || !isList(data.mods))
+        return emptyModsModel();
+    const compact = data.v === MODS_CACHE_VERSION && data.counts && typeof data.counts === "object" ? data : compactModsCache(data);
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const mods = toArray(compact.mods)
+        .filter(m => m && typeof m === "object" && typeof m.id === "string" && MODS_ID_RE.test(m.id))
+        .map(modsCachedEntry)
+        .sort(modsByTrending);
+    const pick = compact.pickId ? (mods.find(m => m.id === compact.pickId) || null) : null;
+    const more = mods.filter(m => m !== pick).slice(0, MODS_MORE);
+    const counts = compact.counts || {};
+    const categories = MODS_CATEGORIES
+        .map(c => ({ key: c.key, label: c.label, icon: c.icon, count: modsCount(counts[c.key]), url: modsCategoryUrl(c.key) }))
+        .filter(c => c.count > 0);
+    const worksIndex = compact.worksIndex && typeof compact.worksIndex === "object" && !isList(compact.worksIndex) ? compact.worksIndex : {};
+    return {
+        valid: true,
+        updatedIso: String(compact.updated || ""),
+        updatedAgo: formatAgo(compact.updated, now),
+        shown: modsCount(compact.shown),
+        pick: pick ? modsItemView(pick) : null,
+        more: more.map(modsItemView),
+        categories: categories,
+        worksIndex: worksIndex,
+        pageUrl: MODS_PAGE
+    };
+}
+
+function modsWorkingOn(modsModel, buildId) {
+    const idx = modsModel && modsModel.worksIndex && typeof modsModel.worksIndex === "object" ? modsModel.worksIndex : null;
+    if (!idx || typeof buildId !== "string" || !Object.prototype.hasOwnProperty.call(idx, buildId) || !isList(idx[buildId]))
+        return { count: 0, names: [] };
+    const names = toArray(idx[buildId]).filter(n => typeof n === "string" && n.length > 0);
+    return { count: names.length, names: names };
 }
 
 function buildActivityModel(trackerRaw, labModel, nowMs, pinnedRaw) {
@@ -2101,7 +2613,8 @@ function buildActivityModel(trackerRaw, labModel, nowMs, pinnedRaw) {
         releasedAgo: formatAgo(exeRaw.releasedAt, now),
         by: exeRaw.by ? String(exeRaw.by) : "",
         note: exeRaw.note ? String(exeRaw.note) : "",
-        sourceUrl: safeHttpsUrl(exeRaw.source)
+        sourceUrl: safeExeSourceUrl(exeRaw.source),
+        sourceHost: urlHostText(exeRaw.source)
     } : null;
 
     const changesRaw = isList(raw.changes) ? toArray(raw.changes).filter(c => c && typeof c === "object" && c.text) : [];

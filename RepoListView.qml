@@ -126,14 +126,15 @@ Item {
         required property int index
 
         readonly property var effort: modelData
-        readonly property bool isTop: effort.rank === 1 && !effort.nuked
+        readonly property bool isGone: effort.nuked || effort.repoMissing === true
+        readonly property bool isTop: effort.rank === 1 && !rowCard.isGone
         readonly property bool showOverall: !effort.nuked && (effort.overallRank || 0) > 0 && root.activeGpu.length > 0 && effort.overallRank !== effort.rank
-        readonly property color barAccent: effort.nuked
+        readonly property color barAccent: rowCard.isGone
             ? Theme.error
             : (effort.playable ? Theme.primary : Theme.secondary)
 
         width: listColumn.width
-        opacity: effort.nuked ? 0.72 : 1.0
+        opacity: rowCard.isGone ? 0.72 : 1.0
         height: rowInner.implicitHeight + Theme.spacingS * 2 + Theme.spacingXS
         radius: Theme.cornerRadiusM
         color: isTop ? Theme.withAlpha(Theme.primaryContainer, 0.38) : Theme.chipSurface
@@ -204,7 +205,27 @@ Item {
                             font.weight: Theme.fontWeightMedium
                             color: Theme.onSurface
                             elide: Text.ElideRight
-                            width: Math.min(implicitWidth, parent.width - (privateBadge.visible ? privateBadge.width + Theme.spacingXS : 0))
+                            width: Math.min(implicitWidth, parent.width
+                                - (privateBadge.visible ? privateBadge.width + Theme.spacingXS : 0)
+                                - (readmeBadge.visible ? readmeBadge.width + Theme.spacingXS : 0))
+                        }
+
+                        Rectangle {
+                            id: readmeBadge
+                            visible: rowCard.effort.autoAssessed === true
+                            width: readmeLbl.implicitWidth + Theme.spacingXS * 2
+                            height: readmeLbl.implicitHeight + Theme.spacingXXS * 2
+                            radius: Theme.cornerRadiusS
+                            color: Theme.chipSurfaceNested
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            StyledText {
+                                id: readmeLbl
+                                anchors.centerIn: parent
+                                text: "README"
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.onSurfaceVariant
+                            }
                         }
 
                         Rectangle {
@@ -242,6 +263,7 @@ Item {
                     StyledText {
                         width: parent.width
                         text: (rowCard.effort.isPrivate ? "Private build" : rowCard.effort.repo)
+                            + ((rowCard.effort.repoGoneLabel || "").length > 0 && !rowCard.effort.nuked ? (" • " + rowCard.effort.repoGoneLabel) : "")
                             + " • " + rowCard.effort.reachedLabel
                             + (rowCard.effort.gpuText ? (" • " + rowCard.effort.gpuText) : "")
                         + (rowCard.showOverall ? (" • Overall #" + rowCard.effort.overallRank) : "")

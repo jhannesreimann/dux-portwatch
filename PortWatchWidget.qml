@@ -228,13 +228,7 @@ PluginComponent {
     }
 
     function findEffortById(effortId) {
-        if (!effortId || !model || !model.items)
-            return null;
-        for (let i = 0; i < model.items.length; i++) {
-            if (model.items[i].id === effortId)
-                return model.items[i];
-        }
-        return null;
+        return Model.findTrackerItem(model, effortId);
     }
 
     function findLabBuildById(buildId) {
@@ -291,15 +285,7 @@ PluginComponent {
     }
 
     function compactTrackerCache(parsed) {
-        return {
-            updated: parsed.updated || "",
-            efforts: parsed.efforts,
-            nukedBuilds: parsed.nukedBuilds || [],
-            teamBars: parsed.teamBars || [],
-            exe: parsed.exe || null,
-            changes: parsed.changes || [],
-            news: parsed.news || []
-        };
+        return Model.compactTrackerData(parsed);
     }
 
     function fetchTrackerData(force) {
@@ -393,6 +379,7 @@ PluginComponent {
             show: parsed.show !== false,
             name: typeof parsed.name === "string" ? parsed.name.trim().slice(0, Model.PINNED_NAME_MAX) : "",
             text: Model.pinnedTextOf(parsed.text),
+            cta: Model.pinnedCtaCacheOf(parsed.cta),
             updated: typeof parsed.updated === "string" ? parsed.updated : ""
         };
     }
@@ -425,6 +412,8 @@ PluginComponent {
         fetchCommunityData(force);
         if (force || includeLabApi || _popoutVisible)
             fetchLabApiData(force);
+        if (force)
+            fetchModsData(true);
     }
 
     function maybeBackgroundRefresh() {
@@ -435,6 +424,83 @@ PluginComponent {
         else
             fetchLabApiData(false);
     }
+
+    readonly property string modsDataUrl: "https://portwatch-vi.xyz/data/mods.json"
+    readonly property int modsMinGapMs: 30 * 60 * 1000
+    property bool _inFlightMods: false
+    readonly property bool isFetchingMods: globalFetchingMods.value === true
+    readonly property string modsError: globalLastErrorMods.value || ""
+    readonly property var modsModel: {
+        void root._relativeTick;
+        return Model.buildModsModel(globalModsData.value, Date.now());
+    }
+
+    PluginGlobalVar {
+        id: globalModsData
+        varName: "modsData"
+        defaultValue: null
+    }
+
+    PluginGlobalVar {
+        id: globalFetchingMods
+        varName: "isFetchingMods"
+        defaultValue: false
+    }
+
+    PluginGlobalVar {
+        id: globalLastErrorMods
+        varName: "lastErrorMods"
+        defaultValue: ""
+    }
+
+    PluginGlobalVar {
+        id: globalModsAttemptAt
+        varName: "modsAttemptAt"
+        defaultValue: 0
+    }
+
+    function fetchModsData(force) {
+        if (isFetchingMods)
+            return;
+        const lastAttempt = Number(globalModsAttemptAt.value) || 0;
+        if (!force && lastAttempt > 0 && (Date.now() - lastAttempt) < modsMinGapMs)
+            return;
+        _inFlightMods = true;
+        globalFetchingMods.set(true);
+        globalModsAttemptAt.set(Date.now());
+        if (force)
+            globalLastErrorMods.set("");
+
+        fetchJson(
+            "mods",
+            "portwatchVi.fetchMods." + root.instanceId,
+            modsDataUrl,
+            parsed => parsed && Model.isList(parsed.mods),
+            parsed => {
+                const compact = Model.compactModsCache(parsed);
+                globalModsData.set(compact);
+                globalLastErrorMods.set("");
+                if (pluginService)
+                    pluginService.savePluginState("portwatchVi", "cachedMods", compact);
+            },
+            err => {
+                globalLastErrorMods.set(err === "Network request failed."
+                    ? "Could not reach portwatch-vi.xyz."
+                    : "Invalid mods JSON from portwatch-vi.xyz.");
+            },
+            () => {
+                _inFlightMods = false;
+                globalFetchingMods.set(false);
+            }
+        );
+    }
+
+    function maybeFetchMods() {
+        if (root._popoutVisible && root.effectiveTab === "activity")
+            fetchModsData(false);
+    }
+
+    onEffectiveTabChanged: Qt.callLater(root.maybeFetchMods)
 
     function ensureOwner() {
         if (root.surfaceLive && !globalOwnerId.value)
@@ -458,6 +524,11 @@ PluginComponent {
                 if (cachedPinned && typeof cachedPinned === "object" && !Model.isList(cachedPinned))
                     globalPinnedData.set(cachedPinned);
             }
+            if (globalModsData.value === null) {
+                const cachedMods = pluginService.loadPluginState("portwatchVi", "cachedMods", null);
+                if (cachedMods && Model.isList(cachedMods.mods))
+                    globalModsData.set(cachedMods);
+            }
             if (globalLabApiData.value === null) {
                 const cachedApi = pluginService.loadPluginState("portwatchVi", "cachedLabApi", null);
                 if (cachedApi && (Model.isList(cachedApi) || Model.isList(cachedApi.builds)))
@@ -472,6 +543,11 @@ PluginComponent {
         Proc.release("portwatchVi.fetchCommunity." + root.instanceId);
         Proc.release("portwatchVi.fetchLabApi." + root.instanceId);
         Proc.release("portwatchVi.fetchPinned." + root.instanceId);
+        Proc.release("portwatchVi.fetchMods." + root.instanceId);
+        if (_inFlightMods) {
+            _inFlightMods = false;
+            globalFetchingMods.set(false);
+        }
         if (_inFlightTracker) {
             _inFlightTracker = false;
             globalFetchingTracker.set(false);
@@ -668,6 +744,7 @@ PluginComponent {
                         globalActiveTab.set(root.defaultTab);
                         root._relativeTick++;
                         root.maybeBackgroundRefresh();
+                        root.maybeFetchMods();
                     }
                 }
             }
@@ -812,8 +889,12 @@ PluginComponent {
                     visible: root.effectiveTab === "activity" && !popout.inDetail
                     width: parent.width
                     activityObj: root.activityModel
+                    modsObj: root.modsModel
+                    modsLoading: root.isFetchingMods
+                    modsError: root.modsError
 
                     onOpenUrlRequested: url => root.openExternalUrl(url)
+                    onModsRetryRequested: root.fetchModsData(true)
                     onLabBuildSelected: buildId => {
                         root.setActiveTab("lab");
                         popout.selectedLabId = buildId;

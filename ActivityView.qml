@@ -9,9 +9,19 @@ Item {
 
     property var activityObj: null
     property string feedFilter: "news"
+    property var modsObj: null
+    property bool modsLoading: false
+    property string modsError: ""
 
     signal labBuildSelected(string buildId)
     signal openUrlRequested(string url)
+    signal modsRetryRequested
+
+    readonly property bool modsValid: !!modsObj && modsObj.valid === true
+    readonly property var modsPick: modsValid && modsObj.pick && typeof modsObj.pick === "object" ? modsObj.pick : null
+    readonly property var modsMore: modsValid ? listOf(modsObj.more) : []
+    readonly property var modsCategories: modsValid ? listOf(modsObj.categories) : []
+    readonly property var pinnedCta: pinnedObj && pinnedObj.cta && typeof pinnedObj.cta === "object" ? pinnedObj.cta : null
 
     readonly property var teamBars: activityObj ? listOf(activityObj.teamBars) : []
     readonly property var teamBuilds: activityObj ? listOf(activityObj.teamBuilds) : []
@@ -436,6 +446,122 @@ Item {
         }
     }
 
+    component ModRow: StyledRect {
+        id: modRow
+        required property var modelData
+        property bool isPick: false
+        readonly property var mod: modelData
+
+        width: parent ? parent.width : 0
+        height: modRowCol.implicitHeight + Theme.spacingS * 2
+        radius: Theme.cornerRadiusS
+        color: modRow.isPick ? Theme.withAlpha(Theme.primaryContainer, 0.38) : Theme.chipSurface
+        border.width: Theme.outlineWidth
+        border.color: modRow.isPick ? Theme.withAlpha(Theme.primary, 0.35) : Theme.outlineVariant
+        opacity: modRow.mod && modRow.mod.stale ? 0.72 : 1.0
+
+        StateLayer {
+            anchors.fill: parent
+            tooltipText: "Open " + root.textOf(modRow.mod ? modRow.mod.name : "") + " on portwatch-vi.xyz"
+            onClicked: root.requestUrl(modRow.mod ? modRow.mod.url : "")
+        }
+
+        Column {
+            id: modRowCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Theme.spacingS
+            spacing: Theme.spacingXXS
+
+            Row {
+                width: parent.width
+                spacing: Theme.spacingXS
+
+                DIcon {
+                    id: modIcon
+                    name: modRow.mod ? root.textOf(modRow.mod.icon) : "apps"
+                    size: Theme.iconSizeSmall
+                    color: Theme.primary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                StyledText {
+                    width: parent.width - modIcon.width - modChevron.width - Theme.spacingXS * 2
+                    text: modRow.mod ? root.textOf(modRow.mod.name) : ""
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: Theme.fontWeightBold
+                    color: Theme.onSurface
+                    elide: Text.ElideRight
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                DIcon {
+                    id: modChevron
+                    name: "open_in_new"
+                    size: Theme.iconSizeSmall
+                    color: Theme.onSurfaceVariant
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            StyledText {
+                width: parent.width
+                text: modRow.mod ? root.textOf(modRow.mod.metaText) : ""
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.onSurfaceVariant
+                elide: Text.ElideRight
+            }
+
+            StyledText {
+                visible: text.length > 0
+                width: parent.width
+                text: modRow.mod ? root.textOf(modRow.mod.blurb) : ""
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.onSurface
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    component ModCatChip: StyledRect {
+        id: modCatChip
+        required property var modelData
+
+        width: modCatRow.implicitWidth + Theme.spacingS * 2
+        height: Math.max(Theme.buttonHeightXS, modCatRow.implicitHeight + Theme.spacingXXS * 2)
+        radius: Theme.fullRadius(width, height)
+        color: Theme.chipSurfaceNested
+
+        StateLayer {
+            anchors.fill: parent
+            tooltipText: "Open " + root.textOf(modCatChip.modelData.label) + " mods on portwatch-vi.xyz"
+            onClicked: root.requestUrl(modCatChip.modelData.url)
+        }
+
+        Row {
+            id: modCatRow
+            anchors.centerIn: parent
+            spacing: Theme.spacingXXS
+
+            DIcon {
+                name: root.textOf(modCatChip.modelData.icon)
+                size: Theme.iconSizeSmall
+                color: Theme.onSurfaceVariant
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            StyledText {
+                text: root.textOf(modCatChip.modelData.label) + " " + root.numberOf(modCatChip.modelData.count)
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.onSurfaceVariant
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+    }
+
     component FeedChip: StyledRect {
         id: feedChip
         required property var modelData
@@ -688,6 +814,7 @@ Item {
 
                     StyledText {
                         id: pinnedMessage
+                        visible: text.length > 0
                         width: parent.width
                         text: root.pinnedObj ? root.textOf(root.pinnedObj.richText) : ""
                         textFormat: Text.StyledText
@@ -700,6 +827,63 @@ Item {
 
                         HoverHandler {
                             cursorShape: pinnedMessage.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        }
+                    }
+
+                    StyledRect {
+                        id: pinnedCtaBox
+                        visible: root.pinnedCta !== null
+                        width: parent.width
+                        height: pinnedCtaCol.implicitHeight + Theme.spacingS * 2
+                        radius: Theme.cornerRadiusS
+                        color: Theme.withAlpha(Theme.primaryContainer, 0.38)
+                        border.width: Theme.outlineWidth
+                        border.color: Theme.withAlpha(Theme.primary, 0.35)
+
+                        Column {
+                            id: pinnedCtaCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: Theme.spacingS
+                            spacing: Theme.spacingXS
+
+                            StyledText {
+                                visible: text.length > 0
+                                width: parent.width
+                                text: root.pinnedCta ? root.textOf(root.pinnedCta.title) : ""
+                                font.pixelSize: Theme.fontSizeSmall
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.onSurface
+                                elide: Text.ElideRight
+                            }
+
+                            StyledText {
+                                id: pinnedCtaText
+                                visible: text.length > 0
+                                width: parent.width
+                                text: root.pinnedCta ? root.textOf(root.pinnedCta.richText) : ""
+                                textFormat: Text.StyledText
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.onSurface
+                                linkColor: Theme.primary
+                                wrapMode: Text.Wrap
+                                elide: Text.ElideNone
+                                onLinkActivated: link => root.requestUrl(link)
+
+                                HoverHandler {
+                                    cursorShape: pinnedCtaText.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                }
+                            }
+
+                            DButton {
+                                visible: !!root.pinnedCta && root.pinnedCta.hasButton === true && root.isSafeUrl(root.pinnedCta.url)
+                                text: root.pinnedCta ? root.textOf(root.pinnedCta.label) : ""
+                                iconName: "open_in_new"
+                                variant: "tonal"
+                                buttonHeight: Theme.buttonHeightXS
+                                onClicked: root.requestUrl(root.pinnedCta ? root.pinnedCta.url : "")
+                            }
                         }
                     }
                 }
@@ -749,14 +933,13 @@ Item {
                     CardTitle {
                         width: parent.width
                         iconName: "lock"
-                        title: "Whiplash & No-Repo Builds"
+                        title: "No-Repo Team Builds"
                         accentColor: Theme.secondary
                     }
 
                     StyledText {
                         width: parent.width
-                        text: (root.trackerValid && root.teamBars.length === 0 ? "Team progress bars are not shown on the PortWatch homepage right now. " : "")
-                            + "These builds have no public repository and are scored by PortWatch Lab testers."
+                        text: "These builds have no public repository and are scored by PortWatch Lab testers."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.onSurfaceVariant
                         wrapMode: Text.WordWrap
@@ -783,10 +966,177 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: Theme.spacingM
-                    text: "No active team-specific bars right now."
+                    text: "No no-repo team builds in testing right now."
                     font.pixelSize: Theme.fontSizeSmall
                     color: Theme.onSurfaceVariant
                     wrapMode: Text.WordWrap
+                }
+            }
+
+            StyledRect {
+                id: modsCard
+                width: parent.width
+                height: modsCol.implicitHeight + Theme.spacingM * 2
+                radius: Theme.cornerRadiusM
+                color: Theme.cardSurface
+                border.width: Theme.outlineWidth
+                border.color: Theme.outlineVariant
+
+                Column {
+                    id: modsCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.spacingM
+                    spacing: Theme.spacingS
+
+                    CardTitle {
+                        width: parent.width
+                        iconName: "extension"
+                        title: "Mods"
+                        accentColor: Theme.primary
+                    }
+
+                    StyledText {
+                        width: parent.width
+                        text: {
+                            const bits = ["Open-source mods nominated by PortWatch Lab testers"];
+                            if (root.modsValid && root.numberOf(root.modsObj.shown) > 0)
+                                bits.push(root.numberOf(root.modsObj.shown) + " listed");
+                            if (root.modsValid && root.textOf(root.modsObj.updatedAgo).length > 0)
+                                bits.push("updated " + root.modsObj.updatedAgo);
+                            return bits.join(" · ");
+                        }
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.onSurfaceVariant
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Row {
+                        visible: !root.modsValid && root.modsLoading
+                        spacing: Theme.spacingS
+
+                        DSpinner {
+                            size: Theme.iconSizeSmall
+                            color: Theme.primary
+                            running: parent.visible
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        StyledText {
+                            text: "Loading mods from portwatch-vi.xyz…"
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.onSurfaceVariant
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    Row {
+                        visible: !root.modsLoading && root.modsError.length > 0
+                        width: parent.width
+                        spacing: Theme.spacingS
+
+                        DIcon {
+                            id: modsErrIcon
+                            name: "cloud_off"
+                            size: Theme.iconSizeSmall
+                            color: root.modsValid ? Theme.onSurfaceVariant : Theme.error
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        StyledText {
+                            width: parent.width - modsErrIcon.width - modsRetryBtn.width - Theme.spacingS * 2
+                            text: root.modsValid
+                                ? ("Offline: showing saved mods. " + root.modsError)
+                                : ("Could not load mods. " + root.modsError)
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: root.modsValid ? Theme.onSurfaceVariant : Theme.error
+                            wrapMode: Text.WordWrap
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        DButton {
+                            id: modsRetryBtn
+                            text: "Retry"
+                            iconName: "refresh"
+                            variant: "outlined"
+                            buttonHeight: Theme.buttonHeightXS
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: root.modsRetryRequested()
+                        }
+                    }
+
+                    StyledText {
+                        visible: !root.modsValid && !root.modsLoading && root.modsError.length === 0
+                        width: parent.width
+                        text: "Mods load when this tab is open."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.onSurfaceVariant
+                        wrapMode: Text.WordWrap
+                    }
+
+                    StyledText {
+                        visible: root.modsValid && root.modsPick === null && root.modsMore.length === 0
+                        width: parent.width
+                        text: "No mods listed right now."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.onSurfaceVariant
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Row {
+                        visible: root.modsPick !== null
+                        spacing: Theme.spacingXS
+
+                        DIcon {
+                            name: "trending_up"
+                            size: Theme.iconSizeSmall
+                            color: Theme.primary
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        StyledText {
+                            text: "Pick of the day"
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Theme.fontWeightBold
+                            color: Theme.primary
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    Repeater {
+                        model: root.modsPick !== null ? [root.modsPick] : []
+
+                        delegate: ModRow {
+                            isPick: true
+                        }
+                    }
+
+                    StyledText {
+                        visible: root.modsMore.length > 0
+                        text: "Trending"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.weight: Theme.fontWeightBold
+                        color: Theme.onSurfaceVariant
+                    }
+
+                    Repeater {
+                        model: root.modsMore
+
+                        delegate: ModRow {}
+                    }
+
+                    Flow {
+                        visible: root.modsCategories.length > 0
+                        width: parent.width
+                        spacing: Theme.spacingXS
+
+                        Repeater {
+                            model: root.modsCategories
+
+                            delegate: ModCatChip {}
+                        }
+                    }
                 }
             }
 
@@ -865,6 +1215,15 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             onClicked: root.requestUrl(root.exeObj.sourceUrl)
                         }
+                    }
+
+                    StyledText {
+                        visible: !!root.exeObj && !root.isSafeUrl(root.exeObj.sourceUrl) && root.textOf(root.exeObj.sourceHost).length > 0
+                        width: parent.width
+                        text: root.exeObj ? ("Source: " + root.textOf(root.exeObj.sourceHost)) : ""
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.onSurfaceVariant
+                        elide: Text.ElideRight
                     }
 
                     StyledText {

@@ -239,7 +239,7 @@ const NEEDS = ["short-hi", "whiplash-nvidia", "short-mid-a", "short-mid-b", "sho
         "codefloe.com/../x", "codefloe.com/a/..", "codefloe.com/./b", "https://codefloe.com/a/b", "codefloe.com:443/a/b", "codefloe.com.evil.example/a/b",
         "evilcodefloe.com/a/b", "CODEFLOE.COM/a/b", "constructor/a/b", "__proto__/a/b", "codefloe.com/a b/c", "", null, undefined, 7])
         assert.equal(L(bad).url, "", "no link for " + bad);
-    assert.equal(L("codefloe.com/a").url, "https://github.com/codefloe.com/a");
+    assert.equal(L("codefloe.com/a").url, "", "GitHub owners cannot contain dots");
     eq(plain(Model.LAB_CODE_HOSTS), { "codeberg.org": "Codeberg", "codefloe.com": "Codefloe", "gitlab.com": "GitLab" });
 
     const item = Model.buildLabModel({ builds: { d: { name: "D", repo: "codefloe.com/T/D", status: "testing", testers: 0 } } }, null, null, {}, NOW);
