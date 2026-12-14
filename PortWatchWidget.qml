@@ -240,15 +240,13 @@ PluginComponent {
     function findLabBuildById(buildId) {
         if (!buildId || !labModel)
             return null;
-        const ranked = labModel.rankedItems || [];
-        for (let i = 0; i < ranked.length; i++) {
-            if (ranked[i].id === buildId)
-                return ranked[i];
-        }
-        const waiting = labModel.waitingItems || [];
-        for (let j = 0; j < waiting.length; j++) {
-            if (waiting[j].id === buildId)
-                return waiting[j];
+        const lists = [labModel.rankedItems, labModel.needsItems, labModel.retiredItems, labModel.bestRankedItems];
+        for (let i = 0; i < lists.length; i++) {
+            const list = Model.toArray(lists[i]);
+            for (let j = 0; j < list.length; j++) {
+                if (list[j] && list[j].id === buildId)
+                    return list[j];
+            }
         }
         return null;
     }
@@ -348,13 +346,14 @@ PluginComponent {
             "community",
             "portwatchVi.fetchCommunity." + root.instanceId,
             communityDataUrl,
-            parsed => parsed && parsed.builds && typeof parsed.builds === "object",
+            parsed => Model.isLabCommunity(parsed),
             parsed => {
-                globalCommunityData.set(parsed);
+                const compact = Model.labCommunityCache(parsed);
+                globalCommunityData.set(compact);
                 globalLastErrorCommunity.set("");
                 globalLastFetchedAt.set(Date.now());
                 if (pluginService)
-                    pluginService.savePluginState("portwatchVi", "cachedCommunity", parsed);
+                    pluginService.savePluginState("portwatchVi", "cachedCommunity", JSON.stringify(compact));
             },
             err => {
                 globalLastErrorCommunity.set(err === "Network request failed."
@@ -450,8 +449,8 @@ PluginComponent {
                     globalRawData.set(cachedTracker);
             }
             if (globalCommunityData.value === null) {
-                const cachedCommunity = pluginService.loadPluginState("portwatchVi", "cachedCommunity", null);
-                if (cachedCommunity && cachedCommunity.builds && typeof cachedCommunity.builds === "object")
+                const cachedCommunity = Model.labCommunityFromCache(pluginService.loadPluginState("portwatchVi", "cachedCommunity", null));
+                if (cachedCommunity)
                     globalCommunityData.set(cachedCommunity);
             }
             if (globalPinnedData.value === null) {

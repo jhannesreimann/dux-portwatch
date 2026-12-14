@@ -17,16 +17,30 @@ Item {
     readonly property bool isQualified: hasBuild && build.qualified === true
     readonly property bool isWaiting: hasBuild && build.qualified !== true
     readonly property bool isApiOnly: hasBuild && build.apiOnly === true
+    readonly property bool isRetired: hasBuild && build.retired === true
+    readonly property bool canReport: hasBuild && build.canReport !== false && isSafeUrl(build.reportUrl)
+    readonly property string codeLabel: hasBuild && textOf(build.codeHostLabel).length > 0 ? textOf(build.codeHostLabel) : "GitHub"
+    readonly property string nextMode: hasBuild ? textOf(build.nextMode) : ""
+    readonly property bool hasStatsLink: hasBuild && isSafeUrl(build.statsUrl)
+    readonly property bool hasFpsLink: hasBuild && isSafeUrl(build.fpsUrl)
+    readonly property bool hasCodeLink: hasBuild && isSafeUrl(build.openUrl)
     readonly property int minTesters: hasBuild && numberOf(build.minTesters) > 0 ? numberOf(build.minTesters) : 25
     readonly property string statusLine: hasBuild && !isQualified ? textOf(build.statusLine) : ""
     readonly property string sourceText: hasBuild ? textOf(build.source) : ""
     readonly property string noticeText: hasBuild ? textOf(build.noticeText) : ""
     readonly property string displayScoreText: {
-        if (!hasBuild || !isQualified)
+        if (!hasBuild)
             return "—";
+        if (!isQualified)
+            return textOf(build.scoreSoFarText).length > 0 ? textOf(build.scoreSoFarText) : "—";
         if (build.hasScore === false || textOf(build.scoreText).length === 0)
             return "—";
         return textOf(build.scoreText);
+    }
+    readonly property real displayFraction: {
+        if (!hasBuild)
+            return 0;
+        return Math.max(0, Math.min(1, numberOf(isQualified ? build.score : build.scoreSoFar) / 100));
     }
     readonly property var modeItems: hasBuild ? listOf(build.modes) : []
     readonly property var runsOnItems: hasBuild ? listOf(build.runsOn) : []
@@ -70,6 +84,8 @@ Item {
         const rt = rtTextOf(build);
         if (rt.length > 0)
             tags.push({ text: rt, tone: "rt" });
+        if (build.retired === true)
+            tags.push({ text: "Retired", tone: "neutral" });
         if (build.isTeamBuild === true)
             tags.push({ text: "Team build · no public repo", tone: "neutral" });
         if (build.crashesPerHour !== null && build.crashesPerHour !== undefined && textOf(build.crashesText).length > 0)
@@ -264,13 +280,14 @@ Item {
         readonly property bool hasData: mode.hasData !== false && root.numberOf(mode.testers) > 0
         readonly property bool counts: mode.counts === true
         readonly property bool isCurrent: root.hasBuild && modeKey.length > 0 && modeKey === root.textOf(root.build.rt)
+        readonly property bool isNext: modeKey.length > 0 && modeKey === root.nextMode
 
         width: (modeRow.width - modeRow.spacing) / 2
         height: modeCol.implicitHeight + Theme.spacingS * 2
         radius: Theme.cornerRadiusS
-        color: isCurrent ? Theme.withAlpha(Theme.primaryContainer, 0.38) : Theme.chipSurface
-        border.width: Theme.outlineWidth
-        border.color: isCurrent ? Theme.withAlpha(Theme.primary, 0.35) : Theme.outlineVariant
+        color: isNext ? Theme.withAlpha(Theme.info, 0.10) : (isCurrent ? Theme.withAlpha(Theme.primaryContainer, 0.38) : Theme.chipSurface)
+        border.width: isNext ? Theme.outlineWidthFocused : Theme.outlineWidth
+        border.color: isNext ? Theme.withAlpha(Theme.info, 0.75) : (isCurrent ? Theme.withAlpha(Theme.primary, 0.35) : Theme.outlineVariant)
 
         Column {
             id: modeCol
@@ -356,12 +373,24 @@ Item {
                 wrapMode: Text.WordWrap
             }
 
-            ModeLine {
-                visible: !modeCard.counts && value.length > 0
+            Item {
+                visible: !modeCard.counts && root.textOf(modeCard.mode.toGoText).length > 0
                 width: parent.width
-                label: "On the bar"
-                value: root.textOf(modeCard.mode.toGoText)
-                valueColor: Theme.info
+                height: modeToGo.height
+
+                StateLayer {
+                    anchors.fill: parent
+                    tooltipText: root.textOf(modeCard.mode.toGoTip)
+                    tooltipMultiline: true
+                }
+
+                ModeLine {
+                    id: modeToGo
+                    width: parent.width
+                    label: root.textOf(modeCard.mode.toGoLabel).length > 0 ? root.textOf(modeCard.mode.toGoLabel) : "On the bar"
+                    value: root.textOf(modeCard.mode.toGoText)
+                    valueColor: Theme.info
+                }
             }
 
             Item {
@@ -537,10 +566,7 @@ Item {
             width: parent.width
             spacing: Theme.spacingXS
 
-            readonly property int actionCount: (reportBtn.visible ? 1 : 0) + (statsBtn.visible ? 1 : 0) + (githubBtn.visible ? 1 : 0)
-            readonly property real actionMaxW: actionCount > 0
-                ? (width - backBtn.width - spacing * (actionCount + 1)) / actionCount
-                : width
+            readonly property real actionMaxW: Math.max(0, width - backBtn.width - spacing * 2)
 
             StyledRect {
                 id: backBtn
@@ -589,34 +615,56 @@ Item {
 
                 DButton {
                     id: reportBtn
-                    visible: root.hasBuild && root.isSafeUrl(root.build.reportUrl)
+                    visible: root.canReport
                     text: "Report"
                     variant: root.isWaiting ? "filled" : "outlined"
                     buttonHeight: Theme.buttonHeightXS
                     maximumWidth: topBar.actionMaxW
                     onClicked: root.openLink(root.build.reportUrl)
                 }
+            }
+        }
 
-                DButton {
-                    id: statsBtn
-                    visible: root.hasBuild && root.isSafeUrl(root.build.statsUrl)
-                    text: "Lab Stats"
-                    variant: "tonal"
-                    buttonHeight: Theme.buttonHeightXS
-                    maximumWidth: topBar.actionMaxW
-                    onClicked: root.openLink(root.build.statsUrl)
-                }
+        Row {
+            id: linkRow
+            visible: root.hasBuild && linkCount > 0
+            width: parent.width
+            spacing: Theme.spacingXS
 
-                DButton {
-                    id: githubBtn
-                    visible: root.hasBuild && root.isSafeUrl(root.build.openUrl)
-                    text: "GitHub"
-                    iconName: "open_in_new"
-                    variant: "tonal"
-                    buttonHeight: Theme.buttonHeightXS
-                    maximumWidth: topBar.actionMaxW
-                    onClicked: root.openLink(root.build.openUrl)
-                }
+            readonly property int linkCount: (root.hasStatsLink ? 1 : 0) + (root.hasFpsLink ? 1 : 0) + (root.hasCodeLink ? 1 : 0)
+            readonly property real linkMaxW: linkCount > 0 ? (width - spacing * (linkCount - 1)) / linkCount : width
+
+            DButton {
+                id: statsBtn
+                visible: root.hasStatsLink
+                text: "Lab Stats"
+                variant: "tonal"
+                buttonHeight: Theme.buttonHeightXS
+                maximumWidth: linkRow.linkMaxW
+                onClicked: root.openLink(root.build.statsUrl)
+            }
+
+            DButton {
+                id: fpsBtn
+                visible: root.hasFpsLink
+                text: "Estimate FPS"
+                iconName: "speed"
+                variant: "tonal"
+                buttonHeight: Theme.buttonHeightXS
+                maximumWidth: linkRow.linkMaxW
+                tooltipText: "How this build runs on your PC, from testers with PCs like yours"
+                onClicked: root.openLink(root.build.fpsUrl)
+            }
+
+            DButton {
+                id: codeBtn
+                visible: root.hasCodeLink
+                text: root.codeLabel
+                iconName: "open_in_new"
+                variant: "tonal"
+                buttonHeight: Theme.buttonHeightXS
+                maximumWidth: linkRow.linkMaxW
+                onClicked: root.openLink(root.build.openUrl)
             }
         }
 
@@ -639,9 +687,9 @@ Item {
                     width: parent.width
                     height: pointsRow.implicitHeight + Theme.spacingS * 2
                     radius: Theme.cornerRadiusM
-                    color: Theme.withAlpha(Theme.info, 0.10)
-                    border.width: Theme.outlineWidthFocused
-                    border.color: Theme.withAlpha(Theme.info, 0.75)
+                    color: root.isRetired ? Theme.withAlpha(Theme.surfaceVariant, 0.45) : Theme.withAlpha(Theme.info, 0.10)
+                    border.width: root.isRetired ? Theme.outlineWidth : Theme.outlineWidthFocused
+                    border.color: root.isRetired ? Theme.outlineVariant : Theme.withAlpha(Theme.info, 0.75)
 
                     Row {
                         id: pointsRow
@@ -663,7 +711,7 @@ Item {
                                 anchors.fill: parent
                                 tooltipText: root.hasBuild ? root.textOf(root.build.pointsTip) : ""
                                 tooltipMultiline: true
-                                disabled: !root.hasBuild || !root.isSafeUrl(root.build.reportUrl)
+                                disabled: !root.canReport
                                 onClicked: root.openLink(root.build.reportUrl)
                             }
 
@@ -725,7 +773,7 @@ Item {
                                     width: parent.width
                                     text: root.hasBuild && root.isSafeUrl(root.build.openUrl) && root.textOf(root.build.repo).length > 0
                                         ? root.textOf(root.build.repo)
-                                        : "No public repository"
+                                        : (root.hasBuild && root.build.offGitHub === true ? root.textOf(root.build.displayRepo) : "No public repository")
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: Theme.onSurfaceVariant
                                     wrapMode: Text.WordWrap
@@ -754,8 +802,15 @@ Item {
                                     anchors.right: parent.right
                                     text: root.displayScoreText
                                     font.pixelSize: Theme.fontSizeXLarge
-                                    font.weight: Theme.fontWeightBold
+                                    font.weight: root.isQualified ? Theme.fontWeightBold : Theme.fontWeightMedium
                                     color: root.isQualified ? Theme.primary : Theme.onSurfaceVariant
+
+                                    StateLayer {
+                                        anchors.fill: parent
+                                        disabled: root.isQualified || !root.hasBuild
+                                        tooltipText: root.hasBuild && !root.isQualified ? root.textOf(root.build.scoreSoFarTip) : ""
+                                        tooltipMultiline: true
+                                    }
                                 }
 
                                 StyledText {
@@ -772,8 +827,8 @@ Item {
                         ProgressBarTrack {
                             width: parent.width
                             barHeight: Theme.spacingXS + Theme.spacingXXS
-                            fraction: root.isQualified ? root.numberOf(root.build.score) / 100 : 0
-                            fillColor: root.isQualified ? Theme.primary : Theme.secondary
+                            fraction: root.displayFraction
+                            fillColor: root.isQualified ? Theme.primary : Theme.withAlpha(Theme.secondary, 0.6)
                             showPlayableMark: true
                             playableMarkFraction: 0.3
                         }
@@ -884,6 +939,7 @@ Item {
                         }
 
                         Column {
+                            id: runsOnBlock
                             visible: root.runsOnItems.length > 0
                             width: parent.width
                             spacing: Theme.spacingXXS
@@ -908,11 +964,16 @@ Item {
                                         id: runsTag
                                         required property var modelData
                                         readonly property bool poor: modelData.poor === true
+                                        readonly property bool claimed: modelData.claimed === true
 
                                         width: Math.min(runsTagLbl.implicitWidth + Theme.spacingS * 2, runsFlow.width)
                                         height: Math.max(Theme.iconSizeMedium, runsTagLbl.implicitHeight + Theme.spacingXXS * 2)
                                         radius: Theme.cornerRadiusS
-                                        color: runsTag.poor ? Theme.withAlpha(Theme.error, 0.10) : Theme.withAlpha(Theme.success, 0.12)
+                                        color: runsTag.poor
+                                            ? Theme.withAlpha(Theme.error, 0.10)
+                                            : (runsTag.claimed ? Theme.withAlpha(Theme.success, 0) : Theme.withAlpha(Theme.success, 0.12))
+                                        border.width: runsTag.claimed ? Theme.outlineWidth : 0
+                                        border.color: Theme.outline
 
                                         StateLayer {
                                             anchors.fill: parent
@@ -927,6 +988,7 @@ Item {
                                             text: root.textOf(runsTag.modelData.detailLabel)
                                             font.pixelSize: Theme.fontSizeSmall
                                             font.strikeout: runsTag.poor
+                                            font.italic: runsTag.claimed
                                             color: runsTag.poor ? Theme.withAlpha(Theme.onSurfaceVariant, 0.7) : Theme.onSurface
                                             elide: Text.ElideRight
                                         }

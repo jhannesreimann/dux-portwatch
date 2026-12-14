@@ -14,9 +14,9 @@ Item {
     property string errorText: ""
     property bool popoutVisible: true
     property bool nominatedExpanded: false
-    property bool waitingExpanded: false
-    property bool nukedExpanded: false
-    readonly property int waitingPreviewCount: 3
+    property bool needsExpanded: false
+    property bool retiredExpanded: false
+    readonly property int needsPreviewCount: 3
 
     signal buildSelected(string buildId)
     signal rtModeRequested(string nextMode)
@@ -28,27 +28,31 @@ Item {
     readonly property var headline: modelValid && labModelObj.headline ? labModelObj.headline : null
     readonly property var leader: headline && headline.leader ? headline.leader : null
     readonly property var rankedItems: modelValid ? listOf(labModelObj.rankedItems) : []
-    readonly property var waitingItems: modelValid ? listOf(labModelObj.waitingItems) : []
+    readonly property var needsItems: modelValid ? listOf(labModelObj.needsItems) : []
     readonly property var nominatedItems: modelValid ? listOf(labModelObj.nominatedItems) : []
-    readonly property var nukedItems: labModelObj ? listOf(labModelObj.nukedItems) : []
-    readonly property bool hasBuildItems: rankedItems.length + waitingItems.length > 0
-    readonly property bool hasAnyItems: rankedItems.length + waitingItems.length + nominatedItems.length + nukedItems.length > 0
+    readonly property var retiredItems: modelValid ? listOf(labModelObj.retiredItems) : []
+    readonly property bool hasBuildItems: rankedItems.length + needsItems.length > 0
+    readonly property bool hasAnyItems: rankedItems.length + needsItems.length + nominatedItems.length + retiredItems.length > 0
     readonly property real chipLineHeight: lineProbe.implicitHeight + Theme.spacingXXS * 2
-    readonly property int hiddenWaitingCount: Math.max(0, waitingItems.length - waitingPreviewCount)
-    readonly property var shownWaitingItems: {
-        const all = waitingItems;
-        const limit = waitingExpanded ? all.length : Math.min(all.length, waitingPreviewCount);
+    readonly property int hiddenNeedsCount: Math.max(0, needsItems.length - needsPreviewCount)
+    readonly property var shownNeedsItems: {
+        const all = needsItems;
+        const limit = needsExpanded ? all.length : Math.min(all.length, needsPreviewCount);
         const out = [];
         for (let i = 0; i < limit; i++)
             out.push(all[i]);
         return out;
     }
-    readonly property string waitingTitle: modelValid && textOf(labModelObj.waitingTitle).length > 0 ? textOf(labModelObj.waitingTitle) : "Needs more reports to go on the bar"
-    readonly property string waitingSub: modelValid ? textOf(labModelObj.waitingSub) : ""
+    readonly property string rankedTitle: fieldText("rankedTitle", "Ranked builds")
+    readonly property string needsTitle: fieldText("needsTitle", "Needs testers")
+    readonly property string needsSub: fieldText("needsSub", "")
+    readonly property string needsEmptyText: fieldText("needsEmptyText", "")
+    readonly property string nominatedTitle: fieldText("nominatedTitle", "Nominated")
+    readonly property string nominatedSub: fieldText("nominatedSub", "")
+    readonly property string retiredTitle: fieldText("retiredTitle", "Retired")
+    readonly property string retiredSub: fieldText("retiredSub", "")
     readonly property string emptyRankedText: labModelObj ? textOf(labModelObj.emptyRankedText) : ""
     readonly property string emptyBarText: labModelObj ? textOf(labModelObj.emptyBarText) : ""
-    readonly property string nukedTitle: labModelObj && textOf(labModelObj.nukedTitle).length > 0 ? textOf(labModelObj.nukedTitle) : "Nuked"
-    readonly property string nukedSub: labModelObj ? textOf(labModelObj.nukedSub) : ""
     readonly property string sortLabel: sortBy === "testers" ? "Testers" : (sortBy === "fps" ? "FPS" : "Score")
 
     implicitHeight: layoutCol.implicitHeight
@@ -60,6 +64,11 @@ Item {
     function numberOf(v) {
         const n = Number(v);
         return isFinite(n) ? n : 0;
+    }
+
+    function fieldText(key, fallback) {
+        const v = root.modelValid ? textOf(root.labModelObj[key]) : "";
+        return v.length > 0 ? v : fallback;
     }
 
     function listOf(v) {
@@ -131,13 +140,14 @@ Item {
         property string buildId: ""
 
         readonly property bool poor: modelData.poor === true
+        readonly property bool claimed: modelData.claimed === true
 
         width: runsLbl.implicitWidth + Theme.spacingS * 2
         height: root.chipLineHeight
         radius: Theme.cornerRadiusS
-        color: Theme.chipSurfaceNested
+        color: runsChip.claimed ? Theme.withAlpha(Theme.chipSurfaceNested, 0) : Theme.chipSurfaceNested
         border.width: Theme.outlineWidth
-        border.color: runsChip.poor ? Theme.withAlpha(Theme.error, 0.35) : Theme.outlineVariant
+        border.color: runsChip.poor ? Theme.withAlpha(Theme.error, 0.35) : (runsChip.claimed ? Theme.outline : Theme.outlineVariant)
 
         StateLayer {
             anchors.fill: parent
@@ -152,7 +162,77 @@ Item {
             text: root.textOf(runsChip.modelData.label)
             font.pixelSize: Theme.fontSizeSmall
             font.strikeout: runsChip.poor
+            font.italic: runsChip.claimed
             color: runsChip.poor ? Theme.withAlpha(Theme.onSurfaceVariant, 0.6) : Theme.onSurfaceVariant
+        }
+    }
+
+    component ToGoChip: StyledRect {
+        id: toGoChip
+        property string label: ""
+        property string tip: ""
+        property string buildId: ""
+
+        visible: label.length > 0
+        width: visible ? toGoLbl.implicitWidth + Theme.spacingS * 2 : 0
+        height: root.chipLineHeight
+        radius: Theme.cornerRadiusS
+        color: Theme.withAlpha(Theme.info, 0.10)
+        border.width: Theme.outlineWidth
+        border.color: Theme.withAlpha(Theme.info, 0.75)
+
+        StateLayer {
+            anchors.fill: parent
+            tooltipText: toGoChip.tip
+            tooltipMultiline: true
+            onClicked: root.buildSelected(toGoChip.buildId)
+        }
+
+        StyledText {
+            id: toGoLbl
+            anchors.centerIn: parent
+            text: toGoChip.label
+            font.pixelSize: Theme.fontSizeSmall
+            font.weight: Theme.fontWeightMedium
+            color: Theme.info
+        }
+    }
+
+    component SoFarScore: Row {
+        id: soFar
+        property var build: null
+        property bool muted: false
+
+        spacing: Theme.spacingXS
+
+        RtChip {
+            id: soFarRt
+            label: soFar.build ? root.textOf(soFar.build.scoreSoFarRtLabel) : ""
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Item {
+            width: soFarText.implicitWidth
+            height: soFarText.implicitHeight
+            anchors.verticalCenter: parent.verticalCenter
+
+            StateLayer {
+                anchors.fill: parent
+                tooltipText: soFar.build ? root.textOf(soFar.build.scoreSoFarTip) : ""
+                tooltipMultiline: true
+                onClicked: {
+                    if (soFar.build)
+                        root.buildSelected(root.textOf(soFar.build.id));
+                }
+            }
+
+            NumericText {
+                id: soFarText
+                text: soFar.build ? root.textOf(soFar.build.scoreSoFarText) : ""
+                font.pixelSize: Theme.fontSizeMedium
+                font.weight: Theme.fontWeightMedium
+                color: soFar.muted ? Theme.withAlpha(Theme.onSurfaceVariant, 0.7) : Theme.onSurfaceVariant
+            }
         }
     }
 
@@ -162,11 +242,13 @@ Item {
         property string tip: ""
         property string buildId: ""
 
+        property bool hot: false
+
         visible: label.length > 0
         width: visible ? ptsLbl.implicitWidth + Theme.spacingS * 2 : 0
         height: root.chipLineHeight
         radius: Theme.fullRadius(width, height)
-        color: Theme.withAlpha(Theme.info, 0.16)
+        color: Theme.withAlpha(Theme.info, ptsPill.hot ? 0.26 : 0.16)
 
         StateLayer {
             anchors.fill: parent
@@ -693,6 +775,13 @@ Item {
                 PointsPill {
                     label: root.textOf(rowCard.build.pointsText)
                     tip: root.textOf(rowCard.build.pointsTip)
+                    hot: rowCard.build.pointsHot === true
+                    buildId: root.textOf(rowCard.build.id)
+                }
+
+                ToGoChip {
+                    label: root.textOf(rowCard.build.toGoChipText)
+                    tip: root.textOf(rowCard.build.toGoChipTip)
                     buildId: root.textOf(rowCard.build.id)
                 }
             }
@@ -704,7 +793,7 @@ Item {
         }
     }
 
-    component WaitingRow: StyledRect {
+    component NeedsRow: StyledRect {
         id: waitCard
         required property var modelData
 
@@ -773,8 +862,14 @@ Item {
                     spacing: Theme.spacingXS
                     anchors.verticalCenter: parent.verticalCenter
 
+                    SoFarScore {
+                        visible: !waitCard.apiOnly
+                        build: waitCard.build
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
                     DButton {
-                        visible: /^https:\/\//.test(waitCard.reportUrl)
+                        visible: waitCard.build.canReport !== false && /^https:\/\//.test(waitCard.reportUrl)
                         text: "Report"
                         variant: "filled"
                         buttonHeight: Theme.buttonHeightXXS
@@ -806,18 +901,19 @@ Item {
                 PointsPill {
                     label: root.textOf(waitCard.build.pointsText)
                     tip: root.textOf(waitCard.build.pointsTip)
+                    hot: waitCard.build.pointsHot === true
                     buildId: waitCard.buildId
                 }
             }
 
             Flow {
                 id: meterFlowRow
-                visible: !waitCard.apiOnly && root.listOf(waitCard.build.meters).length > 0
+                visible: root.listOf(waitCard.build.meters).length > 0
                 width: parent.width
                 spacing: Theme.spacingXS
 
                 Repeater {
-                    model: waitCard.apiOnly ? [] : root.listOf(waitCard.build.meters)
+                    model: root.listOf(waitCard.build.meters)
 
                     delegate: ModeMeter {
                         buildId: waitCard.buildId
@@ -896,7 +992,7 @@ Item {
                         width: parent.width
                         text: root.textOf(nomCard.build.openUrl).length > 0 && root.textOf(nomCard.build.repo).length > 0
                             ? root.textOf(nomCard.build.repo)
-                            : "Private"
+                            : (root.textOf(nomCard.build.displayRepo).length > 0 ? root.textOf(nomCard.build.displayRepo) : "No public code")
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.onSurfaceVariant
                         elide: Text.ElideRight
@@ -936,70 +1032,27 @@ Item {
         }
     }
 
-    component NukedTag: Rectangle {
-        id: nukedTag
-        property string label: ""
-        property string tip: ""
-        property string url: ""
-        property bool emphasis: false
+    component RetiredRow: StyledRect {
+        id: retCard
+        required property var modelData
 
-        readonly property bool linked: /^https:\/\//.test(url)
+        readonly property var build: modelData || {}
+        readonly property string buildId: root.textOf(build.id)
 
-        visible: label.length > 0
-        width: visible ? nukedTagRow.implicitWidth + Theme.spacingS * 2 : 0
-        height: root.chipLineHeight
-        radius: Theme.cornerRadiusS
-        color: nukedTag.emphasis ? Theme.withAlpha(Theme.error, 0.14) : Theme.chipSurfaceNested
+        width: listColumn.width
+        height: retInner.implicitHeight + Theme.spacingS * 2
+        radius: Theme.cornerRadiusM
+        color: Theme.withAlpha(Theme.surfaceVariant, 0.45)
+        border.width: Theme.outlineWidth
+        border.color: Theme.outlineVariant
 
         StateLayer {
             anchors.fill: parent
-            tooltipText: nukedTag.tip
-            tooltipMultiline: true
-            disabled: !nukedTag.linked && nukedTag.tip.length === 0
-            onClicked: {
-                if (nukedTag.linked)
-                    root.requestUrl(nukedTag.url);
-            }
+            onClicked: root.buildSelected(retCard.buildId)
         }
-
-        Row {
-            id: nukedTagRow
-            anchors.centerIn: parent
-            spacing: Theme.spacingXXS
-
-            StyledText {
-                text: nukedTag.label
-                font.pixelSize: Theme.fontSizeSmall
-                font.weight: nukedTag.emphasis ? Theme.fontWeightMedium : Font.Normal
-                color: nukedTag.emphasis ? Theme.error : Theme.onSurfaceVariant
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            DIcon {
-                visible: nukedTag.linked
-                name: "open_in_new"
-                size: Theme.iconSizeSmall
-                color: nukedTag.emphasis ? Theme.error : Theme.onSurfaceVariant
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-    }
-
-    component NukedRow: StyledRect {
-        id: nukedCard
-        required property var modelData
-
-        readonly property var item: modelData || {}
-
-        width: listColumn.width
-        height: nukedInner.implicitHeight + Theme.spacingS * 2
-        radius: Theme.cornerRadiusM
-        color: Theme.chipSurface
-        border.width: Theme.outlineWidth
-        border.color: Theme.withAlpha(Theme.error, 0.35)
 
         Column {
-            id: nukedInner
+            id: retInner
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
@@ -1010,46 +1063,65 @@ Item {
 
             Row {
                 width: parent.width
-                spacing: Theme.spacingXS
+                spacing: Theme.spacingS
 
-                DIcon {
-                    id: nukedIcon
-                    name: "block"
-                    size: Theme.iconSizeSmall
-                    color: Theme.error
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                Column {
-                    width: parent.width - nukedIcon.width - nukedDate.width - Theme.spacingXS * 2
-                    spacing: Theme.spacingXXS
+                Row {
+                    width: parent.width - retRight.width - Theme.spacingS
+                    spacing: Theme.spacingXS
                     anchors.verticalCenter: parent.verticalCenter
 
                     StyledText {
-                        width: parent.width
-                        text: root.textOf(nukedCard.item.name)
+                        text: root.textOf(retCard.build.name)
                         font.pixelSize: Theme.fontSizeMedium
                         font.weight: Theme.fontWeightMedium
                         color: Theme.onSurfaceVariant
                         elide: Text.ElideRight
+                        width: Math.min(implicitWidth, parent.width - retTag.width - Theme.spacingXS)
+                        anchors.verticalCenter: parent.verticalCenter
                     }
 
-                    StyledText {
-                        visible: text.length > 0
-                        width: parent.width
-                        text: root.textOf(nukedCard.item.repo)
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.onSurfaceVariant
-                        elide: Text.ElideRight
+                    Rectangle {
+                        id: retTag
+                        width: retTagLbl.implicitWidth + Theme.spacingS * 2
+                        height: root.chipLineHeight
+                        radius: Theme.cornerRadiusS
+                        color: Theme.chipSurfaceNested
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        StateLayer {
+                            anchors.fill: parent
+                            tooltipText: root.textOf(retCard.build.statusLine)
+                            tooltipMultiline: true
+                            onClicked: root.buildSelected(retCard.buildId)
+                        }
+
+                        StyledText {
+                            id: retTagLbl
+                            anchors.centerIn: parent
+                            text: root.textOf(retCard.build.statusShort).length > 0 ? root.textOf(retCard.build.statusShort) : "Retired"
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.onSurfaceVariant
+                        }
                     }
                 }
 
-                StyledText {
-                    id: nukedDate
-                    text: root.textOf(nukedCard.item.dateText)
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.onSurfaceVariant
+                Row {
+                    id: retRight
+                    spacing: Theme.spacingXS
                     anchors.verticalCenter: parent.verticalCenter
+
+                    SoFarScore {
+                        build: retCard.build
+                        muted: true
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    DIcon {
+                        name: "chevron_right"
+                        size: Theme.iconSizeSmall
+                        color: Theme.onSurfaceVariant
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
                 }
             }
 
@@ -1057,22 +1129,22 @@ Item {
                 width: parent.width
                 spacing: Theme.spacingXS
 
-                NukedTag {
-                    label: root.textOf(nukedCard.item.lastText)
-                    tip: root.textOf(nukedCard.item.lastTip)
+                Repeater {
+                    model: root.listOf(retCard.build.runsOn)
+
+                    delegate: RunsChip {
+                        buildId: retCard.buildId
+                    }
                 }
 
-                NukedTag {
-                    label: root.textOf(nukedCard.item.testersText)
-                    tip: root.textOf(nukedCard.item.testersTip)
+                MeterText {
+                    text: root.numberOf(retCard.build.testers) + " testers"
                 }
+            }
 
-                NukedTag {
-                    label: root.textOf(nukedCard.item.causeLabel)
-                    tip: root.textOf(nukedCard.item.causeTip)
-                    url: root.textOf(nukedCard.item.url)
-                    emphasis: true
-                }
+            NoticeNote {
+                width: parent.width
+                text: root.textOf(retCard.build.noticeText)
             }
         }
     }
@@ -1238,18 +1310,12 @@ Item {
                     width: parent.width
                     spacing: Theme.spacingXS
 
-                    readonly property real chipW: (width - spacing * 3) / 4
+                    readonly property real chipW: (width - spacing * 2) / 3
 
                     SummaryChip {
                         width: summaryStrip.chipW
                         label: "Furthest"
                         value: root.headline ? root.textOf(root.headline.furthestLabel) : ""
-                    }
-
-                    SummaryChip {
-                        width: summaryStrip.chipW
-                        label: "Top-3 avg"
-                        value: root.headline ? root.textOf(root.headline.top3AvgText) : ""
                     }
 
                     SummaryChip {
@@ -1486,7 +1552,7 @@ Item {
                 SectionHeader {
                     visible: root.hasBuildItems && (root.rankedItems.length > 0 || root.leader !== null)
                     iconName: "leaderboard"
-                    title: "Ranked builds"
+                    title: root.rankedTitle
                     countText: "(" + root.rankedItems.length + ")"
                 }
 
@@ -1506,13 +1572,13 @@ Item {
                 }
 
                 Item {
-                    visible: root.waitingItems.length > 0
+                    visible: root.hasBuildItems
                     width: listColumn.width
                     height: Theme.spacingXS
                 }
 
                 StyledRect {
-                    visible: root.waitingItems.length > 0
+                    visible: root.hasBuildItems
                     width: listColumn.width
                     height: waitHeadCol.implicitHeight + Theme.spacingS * 2
                     radius: Theme.cornerRadiusM
@@ -1542,7 +1608,7 @@ Item {
 
                             StyledText {
                                 width: parent.width - waitHeadIcon.width - Theme.spacingXS
-                                text: root.waitingTitle + " (" + root.waitingItems.length + ")"
+                                text: root.needsTitle + " (" + root.needsItems.length + ")"
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.onSurface
@@ -1554,23 +1620,33 @@ Item {
                         StyledText {
                             visible: text.length > 0
                             width: parent.width
-                            text: root.waitingSub
+                            text: root.needsSub
                             font.pixelSize: Theme.fontSizeSmall
                             color: Theme.onSurfaceVariant
+                            wrapMode: Text.WordWrap
+                        }
+
+                        StyledText {
+                            visible: root.needsItems.length === 0 && text.length > 0
+                            width: parent.width
+                            text: root.needsEmptyText
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Theme.fontWeightMedium
+                            color: Theme.onSurface
                             wrapMode: Text.WordWrap
                         }
                     }
                 }
 
                 Repeater {
-                    model: root.shownWaitingItems
+                    model: root.shownNeedsItems
 
-                    delegate: WaitingRow {}
+                    delegate: NeedsRow {}
                 }
 
                 StyledRect {
                     id: waitToggle
-                    visible: root.hiddenWaitingCount > 0
+                    visible: root.hiddenNeedsCount > 0
                     width: listColumn.width
                     height: Theme.buttonHeightXS
                     radius: Theme.cornerRadiusM
@@ -1580,7 +1656,7 @@ Item {
 
                     StateLayer {
                         anchors.fill: parent
-                        onClicked: root.waitingExpanded = !root.waitingExpanded
+                        onClicked: root.needsExpanded = !root.needsExpanded
                     }
 
                     Row {
@@ -1601,9 +1677,9 @@ Item {
 
                         StyledText {
                             width: parent.width - waitToggleIcon.width - waitToggleChevron.width - Theme.spacingXS * 2
-                            text: root.waitingExpanded
+                            text: root.needsExpanded
                                 ? "Show fewer"
-                                : ("Show " + root.hiddenWaitingCount + " more that " + (root.hiddenWaitingCount === 1 ? "needs" : "need") + " reports")
+                                : ("Show " + root.hiddenNeedsCount + " more that " + (root.hiddenNeedsCount === 1 ? "needs" : "need") + " testers")
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: Theme.onSurface
@@ -1613,7 +1689,7 @@ Item {
 
                         DIcon {
                             id: waitToggleChevron
-                            name: root.waitingExpanded ? "expand_less" : "expand_more"
+                            name: root.needsExpanded ? "expand_less" : "expand_more"
                             size: Theme.iconSizeSmall
                             color: Theme.onSurfaceVariant
                             anchors.verticalCenter: parent.verticalCenter
@@ -1660,7 +1736,7 @@ Item {
 
                         StyledText {
                             width: parent.width - nomIcon.width - nomChevron.width - Theme.spacingXS * 2
-                            text: "Nominated builds (" + root.nominatedItems.length + ") · awaiting endorsements"
+                            text: root.nominatedTitle + " (" + root.nominatedItems.length + ") · awaiting endorsements"
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Theme.fontWeightMedium
                             color: Theme.onSurface
@@ -1678,6 +1754,15 @@ Item {
                     }
                 }
 
+                StyledText {
+                    visible: root.nominatedExpanded && root.nominatedItems.length > 0 && text.length > 0
+                    width: listColumn.width
+                    text: root.nominatedSub
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.onSurfaceVariant
+                    wrapMode: Text.WordWrap
+                }
+
                 Repeater {
                     model: root.nominatedExpanded ? root.nominatedItems : []
 
@@ -1685,28 +1770,28 @@ Item {
                 }
 
                 Item {
-                    visible: root.nukedItems.length > 0 && (root.hasBuildItems || root.nominatedItems.length > 0)
+                    visible: root.retiredItems.length > 0 && (root.hasBuildItems || root.nominatedItems.length > 0)
                     width: listColumn.width
                     height: Theme.spacingXS
                 }
 
                 StyledRect {
-                    id: nukedToggle
-                    visible: root.nukedItems.length > 0
+                    id: retiredToggle
+                    visible: root.retiredItems.length > 0
                     width: listColumn.width
-                    height: nukedHeadCol.implicitHeight + Theme.spacingS * 2
+                    height: retiredHeadCol.implicitHeight + Theme.spacingS * 2
                     radius: Theme.cornerRadiusM
-                    color: Theme.cardSurface
+                    color: Theme.withAlpha(Theme.surfaceVariant, 0.45)
                     border.width: Theme.outlineWidth
-                    border.color: Theme.withAlpha(Theme.error, 0.35)
+                    border.color: Theme.outlineVariant
 
                     StateLayer {
                         anchors.fill: parent
-                        onClicked: root.nukedExpanded = !root.nukedExpanded
+                        onClicked: root.retiredExpanded = !root.retiredExpanded
                     }
 
                     Column {
-                        id: nukedHeadCol
+                        id: retiredHeadCol
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
@@ -1720,26 +1805,26 @@ Item {
                             spacing: Theme.spacingXS
 
                             DIcon {
-                                id: nukedHeadIcon
-                                name: "block"
+                                id: retiredHeadIcon
+                                name: "inventory_2"
                                 size: Theme.iconSizeSmall
-                                color: Theme.error
+                                color: Theme.onSurfaceVariant
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
                             StyledText {
-                                width: parent.width - nukedHeadIcon.width - nukedChevron.width - Theme.spacingXS * 2
-                                text: root.nukedTitle + " (" + root.nukedItems.length + ")"
+                                width: parent.width - retiredHeadIcon.width - retiredChevron.width - Theme.spacingXS * 2
+                                text: root.retiredTitle + " (" + root.retiredItems.length + ")"
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: Theme.fontWeightMedium
-                                color: Theme.onSurface
+                                color: Theme.onSurfaceVariant
                                 elide: Text.ElideRight
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
                             DIcon {
-                                id: nukedChevron
-                                name: root.nukedExpanded ? "expand_less" : "expand_more"
+                                id: retiredChevron
+                                name: root.retiredExpanded ? "expand_less" : "expand_more"
                                 size: Theme.iconSizeSmall
                                 color: Theme.onSurfaceVariant
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1747,9 +1832,9 @@ Item {
                         }
 
                         StyledText {
-                            visible: text.length > 0
+                            visible: root.retiredExpanded && text.length > 0
                             width: parent.width
-                            text: root.nukedSub
+                            text: root.retiredSub
                             font.pixelSize: Theme.fontSizeSmall
                             color: Theme.onSurfaceVariant
                             wrapMode: Text.WordWrap
@@ -1758,9 +1843,9 @@ Item {
                 }
 
                 Repeater {
-                    model: root.nukedExpanded ? root.nukedItems : []
+                    model: root.retiredExpanded ? root.retiredItems : []
 
-                    delegate: NukedRow {}
+                    delegate: RetiredRow {}
                 }
             }
         }
