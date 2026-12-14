@@ -18,7 +18,7 @@ Item {
     property bool retiredExpanded: false
     readonly property int needsPreviewCount: 3
 
-    signal buildSelected(string buildId)
+    signal buildSelected(string buildId, string tab)
     signal rtModeRequested(string nextMode)
     signal sortChanged(string nextSort)
     signal retryRequested
@@ -138,6 +138,7 @@ Item {
         id: runsChip
         required property var modelData
         property string buildId: ""
+        property string buildTab: ""
 
         readonly property bool poor: modelData.poor === true
         readonly property bool claimed: modelData.claimed === true
@@ -153,7 +154,7 @@ Item {
             anchors.fill: parent
             tooltipText: root.textOf(runsChip.modelData.tip)
             tooltipMultiline: true
-            onClicked: root.buildSelected(runsChip.buildId)
+            onClicked: root.buildSelected(runsChip.buildId, runsChip.buildTab)
         }
 
         StyledText {
@@ -172,6 +173,7 @@ Item {
         property string label: ""
         property string tip: ""
         property string buildId: ""
+        property string buildTab: ""
 
         visible: label.length > 0
         width: visible ? toGoLbl.implicitWidth + Theme.spacingS * 2 : 0
@@ -185,7 +187,7 @@ Item {
             anchors.fill: parent
             tooltipText: toGoChip.tip
             tooltipMultiline: true
-            onClicked: root.buildSelected(toGoChip.buildId)
+            onClicked: root.buildSelected(toGoChip.buildId, toGoChip.buildTab)
         }
 
         StyledText {
@@ -222,7 +224,7 @@ Item {
                 tooltipMultiline: true
                 onClicked: {
                     if (soFar.build)
-                        root.buildSelected(root.textOf(soFar.build.id));
+                        root.buildSelected(root.textOf(soFar.build.id), root.textOf(soFar.build.tab));
                 }
             }
 
@@ -241,7 +243,7 @@ Item {
         property string label: ""
         property string tip: ""
         property string buildId: ""
-
+        property string buildTab: ""
         property bool hot: false
 
         visible: label.length > 0
@@ -254,7 +256,7 @@ Item {
             anchors.fill: parent
             tooltipText: ptsPill.tip
             tooltipMultiline: true
-            onClicked: root.buildSelected(ptsPill.buildId)
+            onClicked: root.buildSelected(ptsPill.buildId, ptsPill.buildTab)
         }
 
         StyledText {
@@ -313,6 +315,7 @@ Item {
         id: meterBox
         required property var modelData
         property string buildId: ""
+        property string buildTab: ""
         property real maxWidth: 0
 
         readonly property var meter: modelData || {}
@@ -330,7 +333,7 @@ Item {
             anchors.fill: parent
             tooltipText: root.joinTips(meterBox.meter.tip, meterBox.meter.toGoTip)
             tooltipMultiline: true
-            onClicked: root.buildSelected(meterBox.buildId)
+            onClicked: root.buildSelected(meterBox.buildId, meterBox.buildTab)
         }
 
         Flow {
@@ -399,7 +402,7 @@ Item {
                         anchors.fill: parent
                         tooltipText: root.textOf(partChip.modelData.tip)
                         tooltipMultiline: true
-                        onClicked: root.buildSelected(meterBox.buildId)
+                        onClicked: root.buildSelected(meterBox.buildId, meterBox.buildTab)
                     }
 
                     Row {
@@ -610,7 +613,7 @@ Item {
 
         StateLayer {
             anchors.fill: parent
-            onClicked: root.buildSelected(root.textOf(rowCard.build.id))
+            onClicked: root.buildSelected(root.textOf(rowCard.build.id), "ranked")
         }
 
         Column {
@@ -769,6 +772,7 @@ Item {
 
                     delegate: RunsChip {
                         buildId: root.textOf(rowCard.build.id)
+                        buildTab: "ranked"
                     }
                 }
 
@@ -777,12 +781,14 @@ Item {
                     tip: root.textOf(rowCard.build.pointsTip)
                     hot: rowCard.build.pointsHot === true
                     buildId: root.textOf(rowCard.build.id)
+                    buildTab: "ranked"
                 }
 
                 ToGoChip {
                     label: root.textOf(rowCard.build.toGoChipText)
                     tip: root.textOf(rowCard.build.toGoChipTip)
                     buildId: root.textOf(rowCard.build.id)
+                    buildTab: "ranked"
                 }
             }
 
@@ -816,7 +822,7 @@ Item {
 
         StateLayer {
             anchors.fill: parent
-            onClicked: root.buildSelected(waitCard.buildId)
+            onClicked: root.buildSelected(waitCard.buildId, "needs")
         }
 
         Column {
@@ -895,6 +901,7 @@ Item {
 
                     delegate: RunsChip {
                         buildId: waitCard.buildId
+                        buildTab: "needs"
                     }
                 }
 
@@ -903,6 +910,7 @@ Item {
                     tip: root.textOf(waitCard.build.pointsTip)
                     hot: waitCard.build.pointsHot === true
                     buildId: waitCard.buildId
+                    buildTab: "needs"
                 }
             }
 
@@ -917,6 +925,7 @@ Item {
 
                     delegate: ModeMeter {
                         buildId: waitCard.buildId
+                        buildTab: "needs"
                         maxWidth: meterFlowRow.width
                     }
                 }
@@ -1048,7 +1057,7 @@ Item {
 
         StateLayer {
             anchors.fill: parent
-            onClicked: root.buildSelected(retCard.buildId)
+            onClicked: root.buildSelected(retCard.buildId, "retired")
         }
 
         Column {
@@ -1092,7 +1101,7 @@ Item {
                             anchors.fill: parent
                             tooltipText: root.textOf(retCard.build.statusLine)
                             tooltipMultiline: true
-                            onClicked: root.buildSelected(retCard.buildId)
+                            onClicked: root.buildSelected(retCard.buildId, "retired")
                         }
 
                         StyledText {
@@ -1134,11 +1143,12 @@ Item {
 
                     delegate: RunsChip {
                         buildId: retCard.buildId
+                        buildTab: "retired"
                     }
                 }
 
                 MeterText {
-                    text: root.numberOf(retCard.build.testers) + " testers"
+                    text: root.textOf(retCard.build.testersText)
                 }
             }
 
@@ -1170,7 +1180,7 @@ Item {
                 tooltipMultiline: true
                 onClicked: {
                     if (root.leader)
-                        root.buildSelected(root.textOf(root.leader.id));
+                        root.buildSelected(root.textOf(root.leader.id), "ranked");
                 }
             }
 

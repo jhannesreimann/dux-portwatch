@@ -12,6 +12,7 @@ Item {
     property var modsObj: null
     property bool modsLoading: false
     property string modsError: ""
+    property string modsErrorText: ""
 
     signal labBuildSelected(string buildId)
     signal openUrlRequested(string url)
@@ -1000,7 +1001,7 @@ Item {
                     StyledText {
                         width: parent.width
                         text: {
-                            const bits = ["Open-source mods nominated by PortWatch Lab testers"];
+                            const bits = ["PortWatch's mod catalogue, nominated by Lab testers"];
                             if (root.modsValid && root.numberOf(root.modsObj.shown) > 0)
                                 bits.push(root.numberOf(root.modsObj.shown) + " listed");
                             if (root.modsValid && root.textOf(root.modsObj.updatedAgo).length > 0)
@@ -1046,9 +1047,9 @@ Item {
 
                         StyledText {
                             width: parent.width - modsErrIcon.width - modsRetryBtn.width - Theme.spacingS * 2
-                            text: root.modsValid
-                                ? ("Offline: showing saved mods. " + root.modsError)
-                                : ("Could not load mods. " + root.modsError)
+                            text: root.modsErrorText.length > 0
+                                ? root.modsErrorText
+                                : ((root.modsValid ? "Showing saved mods. " : "Could not load mods. ") + root.modsError)
                             font.pixelSize: Theme.fontSizeSmall
                             color: root.modsValid ? Theme.onSurfaceVariant : Theme.error
                             wrapMode: Text.WordWrap

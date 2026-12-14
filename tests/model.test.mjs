@@ -459,7 +459,8 @@ const labTracker = {
     assert.equal(Model.formatFps(11.96), "12");
     assert.equal(Model.safeNewsUrl("2026-11-29-portwatch-lab"), "https://portwatch-vi.xyz/news/2026-11-29-portwatch-lab.html");
     assert.equal(Model.safeNewsUrl("news/2026-11-24-cgbj-in-game.html"), "https://portwatch-vi.xyz/news/2026-11-24-cgbj-in-game.html");
-    assert.equal(Model.safeNewsUrl("https://example.com/a"), "https://example.com/a");
+    assert.equal(Model.safeNewsUrl("https://example.com/a"), "");
+    assert.equal(Model.safeNewsUrl("https://portwatch-vi.xyz/news/x.html"), "https://portwatch-vi.xyz/news/x.html");
     assert.equal(Model.safeNewsUrl("http://example.com/a"), "");
     assert.equal(Model.safeNewsUrl("../../etc"), "");
     assert.equal(Model.safeNewsUrl(null), "");
@@ -845,8 +846,7 @@ const labTracker = {
     assert.equal(Model.formatAgo(NOW - 12 * 60 * 1000, NOW), "12m ago");
     assert.equal(Model.formatAgo(NOW - 3 * 3600 * 1000, NOW), "3h ago");
     assert.equal(Model.formatAgo(NOW - 4 * 86400 * 1000, NOW), "4d ago");
-    assert.equal(Model.safeHttpsUrl("javascript:alert(1)"), "");
-    assert.equal(Model.safeHttpsUrl("file:///etc/passwd"), "");
+    assert.equal(typeof Model.safeHttpsUrl, "undefined");
     assert.equal(Model.safeNewsUrl("javascript:alert(1)"), "");
     assert.equal(Model.safeNewsUrl("file:///etc/passwd"), "");
 }

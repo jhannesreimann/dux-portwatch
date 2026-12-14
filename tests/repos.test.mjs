@@ -271,14 +271,33 @@ test("S7: proof and exe source links use positive allowlists", () => {
         "https://x.com/Stu9ao",
         "https://portwatch-vi.xyz/news/x.html",
         "https://github.com/stellarr-studio/kelvaroq",
-        "https://github.com/Stellarr-Studio/Kelvaroq#external-playtest",
-        "https://github.com/stellarr-studio/kelvaroq/blob/main/README.md#proof",
-        "https://github.com/stellarr-studio/kelvaroq/issues/3"
+        "https://github.com/Stellarr-Studio/Kelvaroq/",
+        "https://github.com/stellarr-studio/kelvaroq/blob/main/README.md",
+        "https://github.com/stellarr-studio/kelvaroq/tree/dev/docs",
+        "https://github.com/stellarr-studio/kelvaroq/issues/3",
+        "https://github.com/stellarr-studio/kelvaroq/pull/7",
+        "https://github.com/stellarr-studio/kelvaroq/discussions/2",
+        "https://github.com/stellarr-studio/kelvaroq/wiki",
+        "https://github.com/stellarr-studio/kelvaroq/commit/abc123"
     ];
     for (const url of ok)
         assert.equal(Model.safeProofUrl(url, own), url, url);
     const bad = [
         "https://github.com/fablinoo/kelvaroq#external-playtest-one-36-minute-session",
+        "https://github.com/stellarr-studio/kelvaroq/blob/main/game.exe?raw=true",
+        "https://github.com/stellarr-studio/kelvaroq/blob/main/game.exe",
+        "https://github.com/stellarr-studio/kelvaroq/blob/main/game.exe?raw=1",
+        "https://github.com/stellarr-studio/kelvaroq/blob/main/README.md#proof",
+        "https://github.com/Stellarr-Studio/Kelvaroq#external-playtest",
+        "https://github.com/stellarr-studio/kelvaroq?tab=readme",
+        "https://github.com/stellarr-studio/kelvaroq/assets/1/abc.zip",
+        "https://github.com/stellarr-studio/kelvaroq/assets/1/abc",
+        "https://github.com/stellarr-studio/kelvaroq/raw/main/game.exe",
+        "https://github.com/stellarr-studio/kelvaroq/zipball/main",
+        "https://github.com/stellarr-studio/kelvaroq/tarball/main",
+        "https://github.com/stellarr-studio/kelvaroq/actions",
+        "https://portwatch-vi.xyz/files/build.zip",
+        "https://www.youtube.com/watch?v=abc&download=1",
         "https://www.reddit.com/r/FitGirlRepack/comments/1y67xnd/belo_top_dawg/",
         "https://github.com/stellarr-studio/kelvaroq/releases/download/v1/x.zip",
         "https://github.com/stellarr-studio/kelvaroq/archive/main.zip",
@@ -482,4 +501,96 @@ test("S5: compact tracker cache drops unread fields and renders the same", () =>
     assert.deepEqual(plain(a2.activity), plain(a1.activity));
     assert.deepEqual(plain(a2.barLeader), plain(a1.barLeader));
     assert.ok(Model.isList(compact.efforts));
+});
+
+test("Review fixes: download forms, news links, leader without a live public repo, id-keyed maps, default branch, mods note", () => {
+    const page = "https://github.com/4lwayz/portwatch-vi/blob/main/README.md";
+    assert.equal(Model.pinnedCtaUrl(page), page);
+    assert.equal(Model.pinnedCtaUrl("https://portwatch-vi.xyz/lab/"), "https://portwatch-vi.xyz/lab/");
+    for (const url of [
+        "https://github.com/4lwayz/portwatch-vi/zipball/main",
+        "https://github.com/4lwayz/portwatch-vi/tarball/main",
+        "https://github.com/4lwayz/portwatch-vi/archive/refs/heads/main.zip",
+        "https://github.com/4lwayz/portwatch-vi/archive/main",
+        "https://github.com/4lwayz/portwatch-vi/releases/download/v1/build.7z",
+        "https://github.com/4lwayz/portwatch-vi/releases",
+        "https://github.com/4lwayz/portwatch-vi/raw/main/data/tracker.json",
+        "https://github.com/4lwayz/portwatch-vi/blob/main/data/tracker.json?raw=true",
+        "https://github.com/4lwayz/portwatch-vi/blob/main/x?download=1",
+        "https://github.com/4lwayz/portwatch-vi/suites/1/artifacts/2",
+        "https://portwatch-vi.xyz/files/build.zip",
+        "https://portwatch-vi.xyz/downloads/x"
+    ])
+        assert.equal(Model.pinnedCtaUrl(url), "", url);
+    for (const url of ["https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/x", "https://codeload.github.com/4lwayz/portwatch-vi/zip/main",
+        "https://objects.githubusercontent.com/x"])
+        assert.ok(Model.PINNED_DOWNLOAD_RE.test(url), url);
+    for (const url of ["https://portwatch-vi.xyz/news/x.html", "https://github.com/4lwayz/portwatch-vi", "https://www.youtube.com/watch?v=a", "https://x.com/Stu9ao"])
+        assert.ok(!Model.PINNED_DOWNLOAD_RE.test(url), url);
+
+    const N = (v) => Model.safeNewsUrl(v);
+    assert.equal(N("2026-12-01-x"), "https://portwatch-vi.xyz/news/2026-12-01-x.html");
+    assert.equal(N("news/2026-12-01-x.html"), "https://portwatch-vi.xyz/news/2026-12-01-x.html");
+    assert.equal(N("/news/2026-12-01-x.html"), "https://portwatch-vi.xyz/news/2026-12-01-x.html");
+    assert.equal(N("https://portwatch-vi.xyz/news/x.html"), "https://portwatch-vi.xyz/news/x.html");
+    assert.equal(N("https://www.portwatch-vi.xyz/lab/#stats/x"), "https://www.portwatch-vi.xyz/lab/#stats/x");
+    assert.equal(N("https://portwatch-vi.xyz"), "https://portwatch-vi.xyz");
+    for (const bad of ["https://discord.gg/x", "https://example.com/news/x.html", "https://portwatch-vi.xyz.evil.example/news/x.html",
+        "https://portwatch-vi.xyz@evil.example/x", "https://evil.example@portwatch-vi.xyz/x", "https://portwatch-vi.xyz:8443/news/x.html",
+        "https://portwatch-vi.xyz/news/../x", "https://portwatch-vi.xyz/%2e%2e/x", "http://portwatch-vi.xyz/news/x.html",
+        "https://PORTWATCH-VI.XYZ/news/x.html", "news/../x.html", "javascript:alert(1)", "", null, 3])
+        assert.equal(N(bad), "", String(bad));
+    const story = Model.buildModel({ efforts: [effort("a", { link: "https://discord.gg/x" }), effort("b", { link: "news/2026-12-01-b.html" })] }, false, NOW);
+    assert.deepEqual(plain(story.items.map((e) => e.id + ":" + e.storyUrl).sort()), ["a:", "b:https://portwatch-vi.xyz/news/2026-12-01-b.html"]);
+    const news = Model.buildActivityModel({ news: [{ id: "https://discord.gg/x", title: "Invite", date: "2026-12-01" }, { id: "2026-12-02-ok", title: "Ok", date: "2026-12-02" }] }, null, NOW);
+    assert.deepEqual(plain(news.news.map((n) => n.title + ":" + n.openUrl)), ["Ok:https://portwatch-vi.xyz/news/2026-12-02-ok.html", "Invite:"]);
+
+    const gone = { stats: { stars: 5, missing: true, missingStatus: 404 } };
+    const allGone = { efforts: [effort("pub", Object.assign({ gta: WORLD }, gone)), effort("priv", { repo: null, byline: "In private", gta: WORLD })] };
+    const off = Model.buildModel(allGone, false, NOW);
+    assert.equal(off.barLeader, null);
+    assert.equal(off.leaderLabel, "");
+    assert.equal(off.topPublic, null);
+    assert.equal(off.topOverall.id, "priv");
+    const on = Model.buildModel(allGone, true, NOW);
+    assert.equal(on.barLeader.id, "priv");
+    assert.equal(on.leaderLabel, "TOP PRIVATE BUILD");
+    const live = Model.buildModel({ efforts: [effort("pub", { gta: WORLD }), effort("priv", { repo: null, byline: "In private", gta: WORLD })] }, false, NOW);
+    assert.equal(live.barLeader.id, "pub");
+    assert.equal(live.leaderLabel, "TOP REPO");
+    const dash = Model.buildDashboardModel(allGone, null, null, { topBarSource: "tracker" }, NOW);
+    assert.equal(dash.barLeader, null);
+    assert.equal(dash.barSource, "");
+    assert.equal(Model.emptyTrackerModel().leaderLabel, "");
+
+    for (const id of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+        assert.equal(Model.labLinkFor({}, id), null, id);
+        assert.equal(Model.labLinkFor({ x: { id: "x" } }, id), null, id);
+    }
+    assert.equal(Model.labLinkFor({ constructor: { id: "c" } }, "constructor").id, "c");
+    const odd = { efforts: [effort("__proto__", { repo: "Odd/proto" }), effort("constructor", { repo: "Odd/ctor", basedOn: ["toString"] })] };
+    const lab = Model.buildLabModel({ builds: { b: { name: "B", repo: "Org/b", status: "testing", testers: 0 } } }, null, null, {}, NOW);
+    const m = Model.buildModel(odd, false, NOW, { labByEffortId: lab.byEffortId, labByRepo: lab.byRepo });
+    assert.deepEqual(plain(m.items.map((e) => e.id + ":" + e.labBuildId + ":" + e.labBadgeText).sort()), ["__proto__::", "constructor::"]);
+    assert.equal(m.items.find((e) => e.id === "constructor").basedOnText, "Based on toString");
+    const dupProto = Model.buildModel({ efforts: [effort("__proto__", { repo: "Odd/x", assessedAt: "2026-12-01" }), effort("keep", { repo: "Odd/x", assessedAt: "2026-12-02" })] }, false, NOW);
+    assert.deepEqual(plain(Object.keys(dupProto.aliases)), ["__proto__"]);
+    assert.equal(Model.findTrackerItem(dupProto, "__proto__").id, "keep");
+    assert.equal(Model.findTrackerItem(dupProto, "constructor"), null);
+
+    const branches = Model.buildModel({ efforts: [
+        effort("none", { repo: "Org/same", assessedAt: "2026-12-01" }),
+        effort("main", { repo: "Org/same", branch: "main", assessedAt: "2026-12-02" }),
+        effort("master", { repo: "Org/same", branch: "master", assessedAt: "2026-12-03" }),
+        effort("empty", { repo: "Org/same", branch: "", assessedAt: "2026-11-01" }),
+        effort("dev", { repo: "Org/same", branch: "dev", assessedAt: "2026-11-01" })
+    ] }, false, NOW);
+    assert.deepEqual(plain(branches.items.map((e) => e.id).sort()), ["dev", "master"]);
+    assert.deepEqual(plain(branches.aliases), { none: "master", main: "master", empty: "master" });
+
+    assert.equal(Model.modsErrorNote(true, "network", "Could not reach portwatch-vi.xyz."), "Offline: showing saved mods. Could not reach portwatch-vi.xyz.");
+    assert.equal(Model.modsErrorNote(true, "invalid", "Invalid mods JSON from portwatch-vi.xyz."), "Showing saved mods. Invalid mods JSON from portwatch-vi.xyz.");
+    assert.equal(Model.modsErrorNote(false, "network", "Could not reach portwatch-vi.xyz."), "Could not load mods. Could not reach portwatch-vi.xyz.");
+    assert.equal(Model.modsErrorNote(false, "invalid", "Invalid mods JSON from portwatch-vi.xyz."), "Could not load mods. Invalid mods JSON from portwatch-vi.xyz.");
+    assert.equal(Model.modsErrorNote(true, "network", ""), "");
 });

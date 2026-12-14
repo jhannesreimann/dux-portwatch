@@ -324,11 +324,13 @@ function splitHttpsUrl(url) {
 }
 
 var PROOF_HOSTS = ["youtube.com", "www.youtube.com", "youtu.be", "v.redd.it", "rumble.com", "x.com", "portwatch-vi.xyz", "www.portwatch-vi.xyz"];
-var PROOF_REPO_PATHS = /^(|[?#].*|\/(blob|tree|issues|pull|discussions|wiki|assets|commit)([/?#].*)?)$/;
+var PROOF_REPO_PATHS = /^(\/?|\/(blob|tree|issues|pull|discussions|wiki|commit)(\/[^?#]*)?)$/;
 
 function safeProofUrl(url, repo) {
     const u = splitHttpsUrl(url);
     if (!u)
+        return "";
+    if (PINNED_DOWNLOAD_RE.test(url))
         return "";
     if (PROOF_HOSTS.indexOf(u.host) !== -1)
         return url;
@@ -337,7 +339,7 @@ function safeProofUrl(url, repo) {
         return "";
     const own = "/" + p.owner.toLowerCase() + "/" + p.name.toLowerCase();
     const rest = u.rest.toLowerCase();
-    if (rest !== own && rest.indexOf(own + "/") !== 0 && rest.indexOf(own + "?") !== 0 && rest.indexOf(own + "#") !== 0)
+    if (rest !== own && rest.indexOf(own + "/") !== 0)
         return "";
     return PROOF_REPO_PATHS.test(u.rest.slice(own.length)) ? url : "";
 }
@@ -377,18 +379,17 @@ function hasLetterOrDigit(s) {
     return /[0-9A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(s);
 }
 
-function safeHttpsUrl(url) {
-    if (typeof url === "string" && /^https:\/\//.test(url))
-        return url;
-    return "";
-}
-
 function safeNewsUrl(link) {
-    if (typeof link === "string" && /^[\w-]+$/.test(link))
+    if (typeof link !== "string")
+        return "";
+    if (/^[\w-]+$/.test(link))
         return PORTWATCH_SITE + "/news/" + link + ".html";
-    if (typeof link === "string" && /^\/?news\/[\w-]+\.html$/.test(link))
+    if (/^\/?news\/[\w-]+\.html$/.test(link))
         return PORTWATCH_SITE + "/" + link.replace(/^\//, "");
-    return safeHttpsUrl(link);
+    const u = splitHttpsUrl(link);
+    if (!u || (u.host !== "portwatch-vi.xyz" && u.host !== "www.portwatch-vi.xyz"))
+        return "";
+    return u.rest === "" || u.rest.indexOf("/") === 0 ? link : "";
 }
 
 function finiteOrNull(v) {
@@ -531,9 +532,10 @@ function normalizeGpus(raw) {
 
 
 function labLinkFor(labByEffortId, effortId) {
-    if (!labByEffortId || !effortId)
+    if (!labByEffortId || typeof labByEffortId !== "object" || !effortId)
         return null;
-    const entry = labByEffortId[effortId];
+    const key = String(effortId);
+    const entry = Object.prototype.hasOwnProperty.call(labByEffortId, key) ? labByEffortId[key] : null;
     return entry && typeof entry === "object" ? entry : null;
 }
 
@@ -559,7 +561,7 @@ function labLinkForRepo(labByRepo, repo) {
     if (!labByRepo || !p || p.host !== "github.com")
         return null;
     const key = (p.owner + "/" + p.name).toLowerCase();
-    return Object.prototype.hasOwnProperty.call(labByRepo, key) ? labLinkFor(labByRepo, key) : null;
+    return labLinkFor(labByRepo, key);
 }
 
 function repoGoneInfo(stats) {
@@ -725,10 +727,14 @@ const EFFORT_SORTS = {
     }
 };
 
+function dedupeBranch(branch) {
+    return typeof branch === "string" && branch.length > 0 && branch !== "main" && branch !== "master" ? branch : "";
+}
+
 function dedupeEfforts(list) {
     const kept = [];
-    const slotByKey = {};
-    const aliases = {};
+    const slotByKey = Object.create(null);
+    const aliases = Object.create(null);
     for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (!e || typeof e !== "object")
@@ -738,7 +744,7 @@ function dedupeEfforts(list) {
             kept.push(e);
             continue;
         }
-        const key = (p.host + "/" + p.owner + "/" + p.name).toLowerCase() + "#" + (typeof e.branch === "string" ? e.branch : "");
+        const key = (p.host + "/" + p.owner + "/" + p.name).toLowerCase() + "#" + dedupeBranch(e.branch);
         if (!Object.prototype.hasOwnProperty.call(slotByKey, key)) {
             slotByKey[key] = kept.length;
             kept.push(e);
@@ -812,6 +818,7 @@ function emptyTrackerModel() {
         headlineLeader: null,
         headline: null,
         barLeader: null,
+        leaderLabel: "",
         updatedIso: "",
         updatedAgo: ""
     };
@@ -861,7 +868,7 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
     const gpuFilter = GPU_BRANDS.indexOf(opts.gpuFilter) !== -1 ? opts.gpuFilter : "";
     const sortKey = EFFORT_SORTS[opts.sort] ? opts.sort : "score";
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
-    const nameById = {};
+    const nameById = Object.create(null);
     for (let i = 0; i < rawData.efforts.length; i++) {
         const e = rawData.efforts[i];
         if (e && e.id)
@@ -869,7 +876,7 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
     }
 
     const deduped = dedupeEfforts(toArray(rawData.efforts));
-    const aliasIdsByKept = {};
+    const aliasIdsByKept = Object.create(null);
     const aliasKeys = Object.keys(deduped.aliases);
     for (let i = 0; i < aliasKeys.length; i++) {
         const target = deduped.aliases[aliasKeys[i]];
@@ -906,7 +913,7 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
     const publicActive = fullRace.filter(e => !e.nuked && !e.repoMissing);
     const topPublic = publicActive.length > 0 ? publicActive[0] : null;
     const topOverall = activeTracked.length > 0 ? activeTracked[0] : null;
-    const barLeader = includePrivateInTop ? (topOverall || topPublic) : (topPublic || topOverall);
+    const barLeader = includePrivateInTop ? (topOverall || topPublic) : topPublic;
 
     const counted = normalized
         .filter(e => e.tier === "tracked" && (!e.nuked || e.nukedKeepScore))
@@ -929,6 +936,7 @@ function buildModel(rawData, includePrivateInTop, nowMs, options) {
         headlineLeader: headline ? headline.leader : null,
         headline: headline,
         barLeader: barLeader,
+        leaderLabel: barLeader ? (barLeader.isPrivate ? "TOP PRIVATE BUILD" : "TOP REPO") : "",
         updatedIso: String(rawData.updated || ""),
         updatedAgo: formatAgo(rawData.updated, now)
     };
@@ -1430,7 +1438,7 @@ function labRunsOn(entry, id) {
 }
 
 function labNukedLabIds(trackerRaw) {
-    const ids = {};
+    const ids = Object.create(null);
     const list = trackerRaw && typeof trackerRaw === "object" && isList(trackerRaw.nukedBuilds) ? toArray(trackerRaw.nukedBuilds) : [];
     for (let i = 0; i < list.length; i++) {
         const n = list[i];
@@ -1800,14 +1808,14 @@ function normalizeLabItem(entry, ctx) {
     const raw = ctx.allById[id] || null;
     const base = raw || v;
     const tab = entry.tab === "needs" || entry.tab === "retired" ? entry.tab : "ranked";
-    const retired = tab === "retired";
+    const retired = tab === "retired" || !!(meta && meta.status === "retired");
     const repoRaw = (typeof v.repo === "string" && v.repo) ? v.repo : (meta ? meta.repo : "");
     const link = labRepoLink(repoRaw);
     const hasRepo = repoRaw.length > 0;
     const offGitHub = hasRepo && link.url.length === 0;
     const effortId = String(v.effortId || (meta ? meta.effortId : "") || "");
     const source = meta && meta.source ? meta.source : (typeof v.source === "string" ? v.source : "");
-    const effort = effortId && ctx.effortById[effortId] ? ctx.effortById[effortId] : null;
+    const effort = effortId && Object.prototype.hasOwnProperty.call(ctx.effortById, effortId) ? ctx.effortById[effortId] : null;
     let siteScore = finiteOrNull(v.siteScore);
     if (siteScore === null && effort)
         siteScore = scoreEffort(effort).score;
@@ -1879,8 +1887,8 @@ function normalizeLabItem(entry, ctx) {
         onBar: !short,
         statusText: statusText,
         liveTestersText: liveTestersText,
-        statusLine: apiOnly ? statusText + " · " + liveTestersText : (status ? status.line : ""),
-        statusShort: apiOnly ? statusText : (status ? status.short : ""),
+        statusLine: apiOnly && !retired ? statusText + " · " + liveTestersText : (status ? status.line : ""),
+        statusShort: apiOnly && !retired ? statusText : (status ? status.short : ""),
         createdAtMs: meta ? meta.createdAtMs : 0,
         testingAtMs: meta ? meta.testingAtMs : 0,
         effortId: effortId,
@@ -2114,6 +2122,27 @@ function labTabRows(api, builds) {
     return { fromApi: false, rows: rows };
 }
 
+function findLabItem(labModel, buildId, tab) {
+    if (!labModel || typeof labModel !== "object" || !buildId)
+        return null;
+    const order = [];
+    if (tab === "ranked")
+        order.push(labModel.rankedItems);
+    else if (tab === "needs")
+        order.push(labModel.needsItems);
+    else if (tab === "retired")
+        order.push(labModel.retiredItems);
+    order.push(labModel.retiredItems, labModel.rankedItems, labModel.needsItems, labModel.bestRankedItems);
+    for (let i = 0; i < order.length; i++) {
+        const list = toArray(order[i]);
+        for (let j = 0; j < list.length; j++) {
+            if (list[j] && list[j].id === buildId)
+                return list[j];
+        }
+    }
+    return null;
+}
+
 function labLinkOf(item) {
     return {
         id: item.id,
@@ -2137,7 +2166,7 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
     const nukedIds = labNukedLabIds(trackerRaw);
     const isNuked = id => Object.prototype.hasOwnProperty.call(nukedIds, id);
 
-    const effortById = {};
+    const effortById = Object.create(null);
     if (trackerRaw && isList(trackerRaw.efforts)) {
         for (let i = 0; i < trackerRaw.efforts.length; i++) {
             const e = trackerRaw.efforts[i];
@@ -2201,13 +2230,13 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
     const needsItems = tabItems("testing", "needs", row => !labModeCounts(allById[row.id] || null, ""));
     const retiredItems = tabItems("retired", "retired", () => true);
 
-    const openItems = bestRanked.concat(needsItems);
+    const openItems = bestRanked.filter(item => !item.retired).concat(needsItems);
     const teamBuildItems = openItems.filter(item => item.isTeamBuild);
-    const byEffortId = {};
-    const byRepo = {};
+    const byEffortId = Object.create(null);
+    const byRepo = Object.create(null);
     for (let i = 0; i < openItems.length; i++) {
         const item = openItems[i];
-        if (item.effortId && item.effortId !== "__proto__" && !Object.prototype.hasOwnProperty.call(byEffortId, item.effortId))
+        if (item.effortId && !Object.prototype.hasOwnProperty.call(byEffortId, item.effortId))
             byEffortId[item.effortId] = labLinkOf(item);
         const repoKey = item.isGitHubLink ? item.repo.toLowerCase() : "";
         if (repoKey && !Object.prototype.hasOwnProperty.call(byRepo, repoKey))
@@ -2328,7 +2357,7 @@ var PINNED_CTA_TITLE_MAX = 40;
 var PINNED_CTA_TEXT_MAX = 240;
 var PINNED_CTA_LABEL_MAX = 40;
 var PINNED_CTA_URL_MAX = 500;
-var PINNED_DOWNLOAD_RE = /\/(releases|archive|raw|download|attachments)([/?#]|$)|\.(exe|msi|zip|7z|rar|tar|gz|xz|apk|iso|bin)([?#]|$)/i;
+var PINNED_DOWNLOAD_RE = /\/(releases|archive|raw|download|downloads|attachments|zipball|tarball|artifacts)([/?#]|$)|[?&](raw|download)=|(^https:\/\/|\.)(raw\.githubusercontent\.com|codeload\.github\.com|objects\.githubusercontent\.com)([/?#:]|$)|\.(exe|msi|zip|7z|rar|tar|gz|tgz|xz|apk|iso|bin|dmg|appimage)([?#]|$)/i;
 
 function pinnedCtaUrl(url) {
     return isPinnedLinkAllowed(url) && !PINNED_DOWNLOAD_RE.test(url) ? url : "";
@@ -2604,6 +2633,15 @@ function buildModsModel(data, nowMs) {
         worksIndex: worksIndex,
         pageUrl: MODS_PAGE
     };
+}
+
+function modsErrorNote(hasSaved, errorKind, error) {
+    const msg = typeof error === "string" ? error : "";
+    if (msg.length === 0)
+        return "";
+    if (!hasSaved)
+        return "Could not load mods. " + msg;
+    return (errorKind === "network" ? "Offline: showing saved mods. " : "Showing saved mods. ") + msg;
 }
 
 function modsWorkingOn(modsModel, buildId) {

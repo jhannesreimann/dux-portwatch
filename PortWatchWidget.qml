@@ -231,18 +231,8 @@ PluginComponent {
         return Model.findTrackerItem(model, effortId);
     }
 
-    function findLabBuildById(buildId) {
-        if (!buildId || !labModel)
-            return null;
-        const lists = [labModel.rankedItems, labModel.needsItems, labModel.retiredItems, labModel.bestRankedItems];
-        for (let i = 0; i < lists.length; i++) {
-            const list = Model.toArray(lists[i]);
-            for (let j = 0; j < list.length; j++) {
-                if (list[j] && list[j].id === buildId)
-                    return list[j];
-            }
-        }
-        return null;
+    function findLabBuildById(buildId, tab) {
+        return Model.findLabItem(labModel, buildId, tab || "");
     }
 
     function fetchJson(key, procId, url, validateFn, onSuccess, onFailure, onFinally) {
@@ -430,6 +420,7 @@ PluginComponent {
     property bool _inFlightMods: false
     readonly property bool isFetchingMods: globalFetchingMods.value === true
     readonly property string modsError: globalLastErrorMods.value || ""
+    readonly property string modsErrorText: Model.modsErrorNote(modsModel.valid === true, globalLastErrorModsKind.value || "", modsError)
     readonly property var modsModel: {
         void root._relativeTick;
         return Model.buildModsModel(globalModsData.value, Date.now());
@@ -454,6 +445,12 @@ PluginComponent {
     }
 
     PluginGlobalVar {
+        id: globalLastErrorModsKind
+        varName: "lastErrorModsKind"
+        defaultValue: ""
+    }
+
+    PluginGlobalVar {
         id: globalModsAttemptAt
         varName: "modsAttemptAt"
         defaultValue: 0
@@ -468,8 +465,10 @@ PluginComponent {
         _inFlightMods = true;
         globalFetchingMods.set(true);
         globalModsAttemptAt.set(Date.now());
-        if (force)
+        if (force) {
             globalLastErrorMods.set("");
+            globalLastErrorModsKind.set("");
+        }
 
         fetchJson(
             "mods",
@@ -480,13 +479,14 @@ PluginComponent {
                 const compact = Model.compactModsCache(parsed);
                 globalModsData.set(compact);
                 globalLastErrorMods.set("");
+                globalLastErrorModsKind.set("");
                 if (pluginService)
                     pluginService.savePluginState("portwatchVi", "cachedMods", compact);
             },
             err => {
-                globalLastErrorMods.set(err === "Network request failed."
-                    ? "Could not reach portwatch-vi.xyz."
-                    : "Invalid mods JSON from portwatch-vi.xyz.");
+                const network = err === "Network request failed.";
+                globalLastErrorModsKind.set(network ? "network" : "invalid");
+                globalLastErrorMods.set(network ? "Could not reach portwatch-vi.xyz." : "Invalid mods JSON from portwatch-vi.xyz.");
             },
             () => {
                 _inFlightMods = false;
@@ -688,8 +688,9 @@ PluginComponent {
 
             property string selectedEffortId: ""
             property string selectedLabId: ""
+            property string selectedLabTab: ""
             readonly property var selectedEffort: root.findEffortById(selectedEffortId)
-            readonly property var selectedLabBuild: root.findLabBuildById(selectedLabId)
+            readonly property var selectedLabBuild: root.findLabBuildById(selectedLabId, selectedLabTab)
             readonly property bool inDetail: selectedEffort !== null || selectedLabBuild !== null
 
             headerText: "PortWatch VI"
@@ -821,8 +822,9 @@ PluginComponent {
                     errorText: root.labError
                     popoutVisible: popout.parentPopout === null || popout.parentPopout.shouldBeVisible
 
-                    onBuildSelected: buildId => {
+                    onBuildSelected: (buildId, tab) => {
                         popout.selectedEffortId = "";
+                        popout.selectedLabTab = tab || "";
                         popout.selectedLabId = buildId;
                         Qt.callLater(() => labDetailView.resetScroll());
                     }
@@ -880,6 +882,7 @@ PluginComponent {
                     onLabBuildSelected: buildId => {
                         popout.selectedEffortId = "";
                         root.setActiveTab("lab");
+                        popout.selectedLabTab = "";
                         popout.selectedLabId = buildId;
                         Qt.callLater(() => labDetailView.resetScroll());
                     }
@@ -893,11 +896,13 @@ PluginComponent {
                     modsObj: root.modsModel
                     modsLoading: root.isFetchingMods
                     modsError: root.modsError
+                    modsErrorText: root.modsErrorText
 
                     onOpenUrlRequested: url => root.openExternalUrl(url)
                     onModsRetryRequested: root.fetchModsData(true)
                     onLabBuildSelected: buildId => {
                         root.setActiveTab("lab");
+                        popout.selectedLabTab = "";
                         popout.selectedLabId = buildId;
                         Qt.callLater(() => labDetailView.resetScroll());
                     }

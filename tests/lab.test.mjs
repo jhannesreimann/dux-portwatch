@@ -465,3 +465,57 @@ const NEEDS = ["short-hi", "whiplash-nvidia", "short-mid-a", "short-mid-b", "sho
     assert.equal(Model.labModsText(mods, null), "");
     assert.equal(Model.labModsText({ worksIndex: { cnf: ["A", "B", "C"] } }, item("cnf")), "Mods that work here: 3 · A, B, C");
 }
+
+// Lab review fixes: retired wins over API-only, API-retired builds are closed everywhere, "1 tester", odd ids
+{
+    const xApi = JSON.parse(JSON.stringify(fx.api));
+    xApi.builds.push({ id: "r-only", name: "Retired first", repo: "Org/r-only", source: "", effort_id: null, status: "retired", created_at: 5, testing_at: 5, endorsements: 5, endorse_points: 5, testers: 3 });
+    xApi.builds.find((b) => b.id === "top").status = "retired";
+    const lab = Model.buildLabModel(fx.community, xApi, fx.tracker, {}, NOW);
+
+    const ro = lab.retiredItems.find((i) => i.id === "r-only");
+    eq([ro.apiOnly, ro.retired, ro.statusShort, ro.statusLine, ro.canReport, ro.reportUrl, ro.pointsText, ro.meters.length, ro.toGoChipText],
+        [true, true, "Retired", "Retired: far behind the others and no longer open for reports. Its reports still count.", false, "", "", 0, ""]);
+    assert.equal(ro.statsUrl, "https://portwatch-vi.xyz/lab/#stats/r-only");
+
+    const rankedTop = lab.rankedItems.find((i) => i.id === "top");
+    const retiredTop = lab.retiredItems.find((i) => i.id === "top");
+    eq(ids(lab.rankedItems), ["cnf", "top", "onbar-wait", "tie-z", "tie-a", "community-only"]);
+    eq([rankedTop.tab, rankedTop.retired, rankedTop.canReport, rankedTop.reportUrl, rankedTop.points, rankedTop.pointsText, rankedTop.toGoChipText, rankedTop.meters.length],
+        ["ranked", true, false, "", 0, "", "", 0]);
+    assert.ok(rankedTop.modes.every((m) => m.pointsText === "" && m.toGoText === ""));
+    assert.equal(rankedTop.hasScore, true);
+    eq([retiredTop.tab, retiredTop.canReport], ["retired", false]);
+    assert.ok(!("org/top" in lab.byRepo));
+    assert.equal(Model.findLabItem(lab, "top", "ranked"), rankedTop);
+    assert.equal(Model.findLabItem(lab, "top", "retired"), retiredTop);
+    assert.equal(Model.findLabItem(lab, "top", ""), retiredTop);
+    assert.equal(Model.findLabItem(lab, "top"), retiredTop);
+    assert.equal(Model.findLabItem(lab, "short-hi", "retired").tab, "needs");
+    assert.equal(Model.findLabItem(lab, "cnf", "needs").tab, "ranked");
+    assert.equal(Model.findLabItem(lab, "nope", ""), null);
+    assert.equal(Model.findLabItem(null, "top", ""), null);
+    const on = Model.buildLabModel(fx.community, fx.api, fx.tracker, { rtMode: "on" }, NOW);
+    assert.equal(Model.findLabItem(on, "tie-z", "ranked").id, "tie-z");
+    assert.equal(Model.labModsText({ worksIndex: { top: ["A"] } }, rankedTop), "");
+
+    const one = Model.buildLabModel({ builds: { solo: Object.assign(shortEntry("solo", 12, "loads", 0.5), { status: "retired", testers: 1 }) } }, null, null, {}, NOW);
+    eq([one.retiredItems[0].testers, one.retiredItems[0].testersText], [1, "1 tester"]);
+
+    const odd = Model.buildLabModel({ builds: {
+        ctor: Object.assign(entry("ctor", "off", 50, 60, { off: mode(50, 40) }), { effortId: "constructor", siteScore: null }),
+        proto: Object.assign(entry("proto", "off", 49, 60, { off: mode(49, 40) }), { effortId: "__proto__", siteScore: null })
+    } }, null, { efforts: JSON.parse("[{\"id\":\"__proto__\",\"name\":\"Proto effort\",\"repo\":\"P/p\",\"gta\":{\"loads\":1}}]") }, {}, NOW);
+    const ctor = odd.rankedItems.find((i) => i.id === "ctor");
+    const proto = odd.rankedItems.find((i) => i.id === "proto");
+    eq([ctor.effortName, ctor.siteScore, ctor.siteScoreText], ["", null, ""]);
+    eq([proto.effortName, proto.siteScoreText], ["Proto effort", "10%"]);
+    eq(Object.keys(odd.byEffortId).sort(), ["__proto__", "constructor"]);
+
+    const protoBuilds = JSON.parse("{\"builds\":{\"__proto__\":{\"name\":\"Proto\",\"status\":\"testing\",\"testers\":60,\"rt\":\"off\",\"lab\":{\"score\":95,\"reached\":\"playable\",\"playable\":true,\"tracks\":{}},\"gta\":{\"loads\":1,\"boots\":1,\"menu\":1,\"world\":1,\"playable\":1,\"fps\":20,\"render\":0.6,\"vramGb\":12,\"ramGb\":24},\"need\":{\"perf\":0,\"render\":0,\"memory\":0}},\"x\":{\"name\":\"X\",\"status\":\"testing\",\"testers\":60,\"rt\":\"off\",\"lab\":{\"score\":50,\"reached\":\"playable\",\"playable\":true,\"tracks\":{}},\"gta\":{\"loads\":1,\"boots\":1,\"menu\":1,\"world\":1,\"playable\":1,\"fps\":20,\"render\":0.6,\"vramGb\":12,\"ramGb\":24},\"need\":{\"perf\":0,\"render\":0,\"memory\":0}}}}");
+    eq(ids(Model.buildLabModel(protoBuilds, null, null, {}, NOW).rankedItems), ["__proto__", "x"]);
+    const nukedProto = { nukedBuilds: JSON.parse("[{\"lab\":\"__proto__\",\"name\":\"Proto\"},{\"lab\":\"constructor\",\"name\":\"C\"}]") };
+    eq(Object.keys(Model.labNukedLabIds(nukedProto)).sort(), ["__proto__", "constructor"]);
+    eq(ids(Model.buildLabModel(protoBuilds, null, nukedProto, {}, NOW).rankedItems), ["x"]);
+    assert.equal(Model.buildDashboardModel(nukedProto, protoBuilds, null, {}, NOW).barLeader.id, "x");
+}

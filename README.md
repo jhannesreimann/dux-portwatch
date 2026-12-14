@@ -17,13 +17,13 @@ PortWatch's GitHub repo [4lwayz/portwatch-vi](https://github.com/4lwayz/portwatc
   - Code links: GitHub repos open on GitHub; a build whose official code lives on Codeberg, Codefloe or GitLab gets a button named after that host. Builds hosted anywhere else show "Code hosted off GitHub · not linked" and get no link.
 - **Build & Repo details**:
   - **Lab details**: Side-by-side `RT on` vs `RT off` cards (the mode closest to counting outlined), 5-step ladder, 3 Lab tracks (`Frame rate / 30 FPS`, `Graphical fidelity`, `Memory use`), what each mode still lacks and the points a report there earns, "Runs on" labels with their frame rates, how many catalogue mods testers say work on the build (up to 3 named; open builds only, once the Mods data has loaded), visual feature ratings vs Xbox Series X, and direct links to report submission (open builds only), Lab stats, PortWatch's FPS estimator, and the build's code.
-  - **Repos tab (plugin-only)**: Lists the efforts in `tracker.json`. portwatch-vi.xyz stopped showing its repo tracker, watchlist and toolkit on 2026-12-06, and these entries are README claims, not tests: rows the tracker assessed automatically from a README carry a small **README** marker, and their detail says "From README (auto-assessed <date>)".
+  - **Repos tab (plugin-only)**: Lists the efforts in `tracker.json`. portwatch-vi.xyz stopped showing its repo tracker, watchlist and toolkit on 2026-12-06. Their scores are PortWatch's editorial estimates from public READMEs, commits and issues, not Lab test results. Many were assessed automatically: those rows carry a small **README** marker, and their detail says "From README (auto-assessed <date>)".
     - `Public`, `All` and `Watchlist` views with GPU brand filtering (`AMD`, `NVIDIA`, `Intel`, `Mac`) and sorting (`Score`, `Stars`, `Active`).
     - One entry per repository and branch: when the tracker lists a repo twice, the latest assessment is kept.
     - DMCA'd and deleted repos show "DMCA'd <date>" or "Repo gone (404)" and sit after the live repos; they are never the top repo or the bar leader. Their detail offers the DMCA notice instead of the repo link.
     - `nuked.show` offline markers (the watchlist leaves nuked efforts out) and full pros/cons/breakdown detail cards.
     - Lab badges link an effort to its open PortWatch Lab build: by the Lab's own effort link, by the duplicate entries it absorbed, or by its GitHub repository. They show the ranked score, or "needs testers" with the score so far, and open the build's Lab details.
-    - Repo links open GitHub, or Codeberg, GitLab or Codefloe for `host/owner/name` repos. "Watch proof" opens only YouTube, v.redd.it, Rumble, X, portwatch-vi.xyz or the effort's own GitHub repo.
+    - Repo links open GitHub, or Codeberg, GitLab or Codefloe for `host/owner/name` repos. "Watch proof" opens only YouTube, v.redd.it, Rumble, X, portwatch-vi.xyz, or a page of the effort's own GitHub repo (its front page, code, issues, pull requests, discussions, wiki or commits; never a download). "Story" opens only articles on portwatch-vi.xyz.
 - **Teams & News tab**, from top to bottom:
   - PortWatch's pinned owner message from `/data/pinned.json` when one is shown: name, letter avatar, age, and the message with bold text. Links to `portwatch-vi.xyz` and the archived PortWatch GitHub repo are clickable; other links are not shown and appear as "(link)".
   - The pin's optional call-out, shown the same way under the message. Its button appears only when it links to one of those pages, never to an invite or a download. A pin with only a call-out shows too. Avatar images and GIFs are not loaded.
@@ -31,8 +31,8 @@ PortWatch's GitHub repo [4lwayz/portwatch-vi](https://github.com/4lwayz/portwatc
   - A **No-Repo Team Builds** card for open Lab builds without a public repository. Every Whiplash build is retired now, so none of them is listed. Third-party download and invite links are never embedded.
   - The **Mods** card (below).
   - The leaked Xbox executable status. Its source links only to XDA Developers or portwatch-vi.xyz; any other source shows as plain text.
-  - The latest News & What Changed items. Links open `portwatch-vi.xyz` or curated HTTPS sources from the tracker.
-- **Mods card**: PortWatch's catalogue of open-source mods from `/data/mods.json`.
+  - The latest News & What Changed items. News links open the article on `portwatch-vi.xyz`; no other site is linked.
+- **Mods card**: PortWatch's mod catalogue from `/data/mods.json`: mods nominated by Lab testers, each shown with its licence as the catalogue gives it (not all of them are open source).
   - Shows the Pick of the day (name, category, licence, likes, stars and a two-line description), the next 4 mods in the site's trending order, and the mod count per category. Mods the site hides or that are archived are left out.
   - Every link opens the mod or category on `portwatch-vi.xyz/mods/`. No images, and no repo, homepage, release or download links.
   - Fetched only while the Teams & News tab is open (at most every 30 minutes) and on a manual refresh, never on the bar's refresh timer.
@@ -60,7 +60,7 @@ PortWatch's GitHub repo [4lwayz/portwatch-vi](https://github.com/4lwayz/portwatc
 
 ## Settings
 
-- **Top Bar Score Source**: `PortWatch Lab (Community-tested)` (default) or `Repo Tracker (README claims, not tested)`
+- **Top Bar Score Source**: `PortWatch Lab (Community-tested)` (default) or `Repo Tracker (editorial estimates, not Lab tests)`
 - **Default Popout Tab**: `PortWatch Lab` (default), `Repo Tracker`, or `Teams & News`
 - **Bar Label Style**: `Repo + Percentage`, `Short Tag + Percentage`, or `Percentage Only`
 - **Show FPS in Top Bar**: Append FPS when `> 0`

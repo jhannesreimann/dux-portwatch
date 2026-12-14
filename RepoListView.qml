@@ -389,7 +389,7 @@ Item {
                             spacing: Theme.spacingXS
 
                             StyledText {
-                                text: "TOP REPO"
+                                text: root.modelDataObj && root.modelDataObj.leaderLabel ? root.modelDataObj.leaderLabel : "TOP REPO"
                                 font.pixelSize: Theme.fontSizeSmall
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.primary
