@@ -83,9 +83,33 @@ var LAB_NOTICES = {
     "whiplash-nvidia": {
         mode: "off",
         text: "Known issue: the Whiplash team says this build has problems with ray tracing off. Its RT-off numbers may not show how it really runs, so test with RT on if you can."
+    },
+    cnf: {
+        mode: null,
+        text: "Known issue: LarpCity keeps crashing on some PCs and needs a manual fix. Apply it before you test."
     }
 };
-var LAB_PLATFORMS = { "victory-xmem": "Linux", vktory: "Linux" };
+var LAB_PLATFORMS = { "victory-xmem": "Linux", vktory: "Linux", slaktarnvi: "Linux", victorynvidialinux: "Linux" };
+var LAB_GPU_CLAIMS = {
+    "victory-intel": ["Intel"],
+    "clancy-larp": ["Intel"],
+    "larp-amd": ["Intel"],
+    "larp-amd-rdna1": ["Intel"],
+    "port-live": ["Intel"],
+    projectmattia: ["Intel"],
+    leila: ["Intel"],
+    "linkoarts-build": ["Intel"],
+    longroad: ["Intel"],
+    "victory-lite": ["Intel"]
+};
+var LAB_CODE_HOSTS = { "codeberg.org": "Codeberg", "codefloe.com": "Codefloe", "gitlab.com": "GitLab" };
+var LAB_OFF_GITHUB_TEXT = "Code hosted off GitHub · not linked";
+var LAB_PROMISE_STEPS = ["none", "loads", "boots", "menu", "world", "playable"];
+var LAB_RETIRED_TIP = "Retired: far behind the others and no longer open for reports. Its reports still count.";
+var LAB_CACHE_BUILD_FIELDS = ["name", "repo", "source", "effortId", "status", "siteScore", "testers", "reports", "withEvidence", "rt",
+    "gta", "lab", "need", "worksShare", "crashesPerHour", "memoryAtLeast", "fpsRange", "features", "byVendor", "byOs", "burst", "modes"];
+var LAB_CACHE_MODE_FIELDS = ["score", "fps", "render", "testers", "reports", "withEvidence", "gta", "lab", "need", "worksShare",
+    "crashesPerHour", "memoryAtLeast", "fpsRange", "byVendor", "byOs", "burst"];
 var LAB_GPU_MIN_REPORTS = 5;
 var LAB_GPU_SHARE = 0.5;
 var LAB_GPU_BRANDS = ["AMD", "NVIDIA", "Intel"];
@@ -902,13 +926,21 @@ function labRankedPoints(entry, id, mode, testers) {
     return { n: n, mode: mode, tip: labCardPointsTip(mode) + (hint ? " " + hint : "") };
 }
 
-function labWaitingPoints(entry, id, shown) {
-    const earn = labEarn(entry, id, shown);
-    return {
-        n: earn.n,
-        mode: earn.mode,
-        tip: earn.n >= LAB_POINTS.newBuild || !earn.mode ? labWaitingPointsTip(earn.n) : labCardPointsTip(earn.mode)
-    };
+function labShownPoints(entry, id, short) {
+    const earn = labEarn(entry, id, LAB_MODES);
+    const off = labTesterPoints(labModeTesters(entry, "off"));
+    const on = labTesterPoints(labModeTesters(entry, "on"));
+    const tip = short && earn.n >= LAB_POINTS.newBuild
+        ? labWaitingPointsTip(earn.n)
+        : "A report now earns " + off + " points with RT off and " + on + " with RT on, plus " + LAB_POINTS.screenshot
+            + " with a 4K screenshot. Builds with fewer testers pay more: " + LAB_POINTS.newBuild + " points under " + LAB_MIN_TESTERS
+            + " testers in the RT mode you test, " + labTesterPoints(LAB_ENOUGH_TESTERS) + " at " + LAB_ENOUGH_TESTERS + ", never under "
+            + LAB_POINTS.floor + ".";
+    return { n: earn.n, mode: earn.mode, tip: tip };
+}
+
+function labWaits(entry, mode) {
+    return labModeTesters(entry, mode) > 0 && !labModeCounts(entry, mode);
 }
 
 function labNextMode(entry, id, shown) {
@@ -916,16 +948,37 @@ function labNextMode(entry, id, shown) {
         return "";
     const noted = labNoticeMode(id);
     const count = m => labModeTesters(entry, m);
-    const cands = shown.filter(m => m !== noted && count(m) > 0);
+    const cands = shown.filter(m => m !== noted && count(m) > 0 && !labModeCounts(entry, m));
     cands.sort((x, y) => (labModeToGo(entry, x) - labModeToGo(entry, y)) || (count(y) - count(x)) || (shown.indexOf(x) - shown.indexOf(y)));
     return cands.length > 0 ? cands[0] : "";
 }
 
-function labToGoTip(left) {
-    return "At least " + left + (left === 1 ? " more report" : " more reports") + " and this mode goes on the bar.";
+function labGoal(short, mode) {
+    return short ? "the build goes on the bar" : "its " + labRtLabel(mode) + " score counts in the race";
 }
 
-function labModeMeters(entry, id, shown) {
+function labReportsText(n) {
+    return n + (n === 1 ? " more report" : " more reports");
+}
+
+function labToGoTip(left, mode, short) {
+    return "At least " + labReportsText(left) + " with " + labRtLabel(mode) + " and " + labGoal(short, mode) + ".";
+}
+
+function labToGoChip(entry, id, short) {
+    const next = labNextMode(entry, id, LAB_MODES);
+    const toGo = next ? labModeToGo(entry, next) : 0;
+    if (!next || toGo <= 0)
+        return { mode: "", toGo: 0, text: "", tip: "" };
+    return {
+        mode: next,
+        toGo: toGo,
+        text: labRtLabel(next) + ": " + toGo + " to go",
+        tip: labReportsText(toGo) + " with " + labRtLabel(next) + " and " + labGoal(short, next)
+    };
+}
+
+function labModeMeters(entry, id, shown, short) {
     const next = labNextMode(entry, id, shown);
     const noted = labNoticeMode(id);
     return shown.map(m => {
@@ -934,12 +987,13 @@ function labModeMeters(entry, id, shown) {
         const left = labModeToGo(entry, m);
         const label = labRtLabel(m);
         const enough = n >= LAB_MIN_TESTERS;
-        let tip = label + ": " + n + " of " + LAB_MIN_TESTERS + " testers. " + left + " more and the build goes on the bar.";
+        const lacks = missing.length > 0 ? ", and its score still lacks " + missing.map(p => p.title.toLowerCase()).join(", ") : "";
+        let tip = label + ": " + n + " of " + LAB_MIN_TESTERS + " testers" + lacks + ". At least " + labReportsText(left) + " and "
+            + labGoal(short, m) + ".";
         if (enough)
-            tip = label + ": " + n + " testers, enough (it needs " + LAB_MIN_TESTERS + "). What's left is part of its score.";
-        else if (missing.length > 0)
-            tip = label + ": " + n + " of " + LAB_MIN_TESTERS + " testers, and its score still lacks "
-                + missing.map(p => p.title).join(", ") + ". At least " + left + " more reports and the build goes on the bar.";
+            tip = missing.length > 0
+                ? label + ": " + n + " testers, enough (it needs " + LAB_MIN_TESTERS + "). What's left is part of its score."
+                : label + ": " + n + " testers, its score counts on the bar.";
         return {
             mode: m,
             label: label,
@@ -951,7 +1005,7 @@ function labModeMeters(entry, id, shown) {
             toGo: left,
             isNext: m === next,
             toGoText: m === next ? left + " to go" : "",
-            toGoTip: m === next ? labToGoTip(left) : "",
+            toGoTip: m === next ? labToGoTip(left, m, short) : "",
             noticed: m === noted,
             tip: tip
         };
@@ -1004,13 +1058,6 @@ function labWaitingStatus(entry, id, shown, rtMode) {
     };
 }
 
-function labWaitingSub(rtMode) {
-    const base = "A build joins the bar and the race once " + LAB_MIN_TESTERS
-        + " people have tested it in the same mode, with RT on or off, and its frame rate, fidelity and memory use are all measured."
-        + " Until then, a report on it earns up to " + LAB_POINTS.newBuild + " points, the most any build pays.";
-    return rtMode ? base : base + " If you can choose, test the outlined mode: it's the closest.";
-}
-
 function labEmptyRankedText(rtMode) {
     return "No build has " + LAB_MIN_TESTERS + " testers and a fully measured score in " + (rtMode ? "this mode" : "either RT mode")
         + " yet, so none is ranked.";
@@ -1051,8 +1098,14 @@ function labRunsOnFrom(entry, key, names) {
     return cards;
 }
 
-function labGpus(entry) {
+function labGpus(entry, id) {
     const cards = labRunsOnFrom(entry, "byVendor", LAB_GPU_BRANDS);
+    const claims = toArray(labOwn(LAB_GPU_CLAIMS, String(id)));
+    for (let i = 0; i < claims.length; i++) {
+        const name = String(claims[i]);
+        if (!cards.some(c => c.name === name))
+            cards.push({ name: name, claimed: true, works: true });
+    }
     return { cards: cards, few: ["AMD", "NVIDIA"].filter(n => !cards.some(c => c.name === n)) };
 }
 
@@ -1068,13 +1121,16 @@ function labSystems(entry, id) {
 
 function labRunsOnChip(c, few, kind) {
     const unit = kind === "gpu" ? " cards" : "";
-    const fps = c.only || c.assumed ? "" : String(round1(c.fps));
+    const fps = c.only || c.assumed || c.claimed ? "" : String(round1(c.fps));
     const mode = c.mode ? labRtLabel(c.mode) : "";
     let tip = "";
     if (c.only)
         tip = "Runs on " + c.name + " only";
     else if (c.assumed)
         tip = "Counted as a " + c.name + " build: fewer than " + LAB_GPU_MIN_REPORTS + " reports from " + c.name + " yet to measure it";
+    else if (c.claimed)
+        tip = "Its own README says it runs on " + c.name + unit + ". Fewer than " + LAB_GPU_MIN_REPORTS + " reports from " + c.name + unit
+            + " yet to check it";
     else if (c.works)
         tip = "Runs on " + c.name + unit + ": " + fps + " fps with " + mode + ", from " + c.reports + " reports";
     else
@@ -1087,19 +1143,22 @@ function labRunsOnChip(c, few, kind) {
         works: c.works === true,
         poor: c.works !== true,
         assumed: c.assumed === true,
+        claimed: c.claimed === true,
         only: c.only === true,
         mode: c.mode || "",
         fps: fps.length > 0 ? c.fps : null,
         reports: c.reports || 0,
         label: c.name,
-        detailLabel: c.only ? c.name + " only" : (c.assumed ? c.name + " · assumed" : c.name + " · " + fps + " fps"),
+        detailLabel: c.only
+            ? c.name + " only"
+            : (c.assumed ? c.name + " · assumed" : (c.claimed ? c.name + " · claimed" : c.name + " · " + fps + " fps")),
         tip: note ? tip + ". " + note : tip + "."
     };
 }
 
 function labRunsOn(entry, id) {
     const os = labSystems(entry, id);
-    const gpu = labGpus(entry);
+    const gpu = labGpus(entry, id);
     return os.cards.map(c => labRunsOnChip(c, os.few, "os")).concat(gpu.cards.map(c => labRunsOnChip(c, gpu.few, "gpu")));
 }
 
@@ -1112,71 +1171,6 @@ function labNukedLabIds(trackerRaw) {
             ids[String(n.lab)] = true;
     }
     return ids;
-}
-
-function labNukedRepo(n) {
-    const tracked = (typeof n.lab === "string" && n.lab.length > 0) || (typeof n.effort === "string" && n.effort.length > 0);
-    return tracked && typeof n.repo === "string" && REPO_RE.test(n.repo) ? n.repo : "";
-}
-
-function labNukedUrl(url) {
-    if (typeof url !== "string" || !/^https:\/\/[^\s"'<>]+$/.test(url))
-        return "";
-    const m = /^https:\/\/((www\.)?portwatch-vi\.xyz|github\.com\/github\/dmca)(\/.*)$/.exec(url);
-    return m && isLinkPathSafe(m[3]) ? url : "";
-}
-
-function labNukedDay(d) {
-    if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d))
-        return "";
-    const ms = Date.parse(d + "T12:00:00Z");
-    if (!Number.isFinite(ms))
-        return "";
-    const dt = new Date(ms);
-    return dt.getUTCDate() + " " + MONTHS_SHORT[dt.getUTCMonth()];
-}
-
-function labNukedItems(trackerRaw) {
-    const list = trackerRaw && typeof trackerRaw === "object" && isList(trackerRaw.nukedBuilds) ? toArray(trackerRaw.nukedBuilds) : [];
-    const out = [];
-    for (let i = 0; i < list.length; i++) {
-        const n = list[i];
-        if (!n || typeof n !== "object" || !n.name)
-            continue;
-        const when = labNukedDay(n.at);
-        const cause = n.cause === "tos" ? "tos" : "dmca";
-        const last = n.last && typeof n.last === "object" ? n.last : {};
-        const score = typeof last.score === "number" && Number.isFinite(last.score) ? last.score : null;
-        const rt = last.rt === "on" || last.rt === "off" ? last.rt : "";
-        const testers = Number(last.testers) || 0;
-        const on = when ? " on " + when : "";
-        out.push({
-            key: String(n.lab || n.effort || n.name) + "#" + i,
-            labId: n.lab ? String(n.lab) : "",
-            name: String(n.name),
-            repo: labNukedRepo(n),
-            at: when ? String(n.at) : "",
-            dateText: when,
-            cause: cause,
-            causeLabel: cause === "tos" ? "GitHub ToS" : "DMCA",
-            causeTip: cause === "tos"
-                ? "Removed by GitHub" + on + " for a Terms of Service violation."
-                : "Disabled" + on + " by a Take-Two DMCA notice.",
-            url: labNukedUrl(n.url),
-            hasScore: score !== null,
-            lastScore: score,
-            lastScoreText: score !== null ? formatScore(score) : "",
-            lastRt: rt,
-            lastText: score !== null ? formatScore(score) + " last score" + (rt ? " · " + labRtLabel(rt) : "") : "",
-            lastTip: score !== null
-                ? "Its last Lab score before the takedown" + (rt ? ", with ray tracing " + rt : "") + ", from " + testers + " testers."
-                : "",
-            testers: testers,
-            testersText: testers > 0 ? plural(testers, "tester", "testers") : "",
-            testersTip: "People who had tested it in PortWatch Lab."
-        });
-    }
-    return out;
 }
 
 function labModeView(b, mode) {
@@ -1221,7 +1215,11 @@ function compareLabViews(a, b) {
         return sb - sa;
     if (b.testers !== a.testers)
         return b.testers - a.testers;
-    return String(a.name).localeCompare(String(b.name));
+    const oa = Number(a.keyOrder) || 0;
+    const ob = Number(b.keyOrder) || 0;
+    if (oa !== ob)
+        return oa - ob;
+    return LAB_MODES.indexOf(a.rt) - LAB_MODES.indexOf(b.rt);
 }
 
 function labItemFps(item) {
@@ -1234,54 +1232,38 @@ const LAB_SORTS = {
     fps: (a, b) => (labItemFps(b) - labItemFps(a)) || (a.rank - b.rank)
 };
 
-function compareWaitingViews(a, b) {
-    if ((b.testers || 0) !== (a.testers || 0))
-        return (b.testers || 0) - (a.testers || 0);
-    return compareLabViews(a, b);
+function labPromiseKey(row, entry) {
+    const lab = entry && entry.lab && typeof entry.lab === "object" ? entry.lab : null;
+    const score = lab ? finiteOrNull(lab.score) : null;
+    const reached = lab && typeof lab.reached === "string" ? lab.reached : "";
+    const works = entry ? finiteOrNull(entry.worksShare) : null;
+    return {
+        score: score !== null ? score : -1,
+        step: LAB_PROMISE_STEPS.indexOf(reached),
+        worksShare: works !== null ? works : 0,
+        apiTesters: Number(row.testers) || 0,
+        createdAtMs: Number(row.createdAtMs) || 0,
+        order: Number(row.order) || 0
+    };
 }
 
-function compareWaitingEntries(x, y) {
-    return (y.earn - x.earn) || (y.topScore - x.topScore) || (x.toGo - y.toGo) || (y.testers - x.testers)
-        || ((y.apiTesters || 0) - (x.apiTesters || 0)) || String(x.view.name).localeCompare(String(y.view.name));
+function compareLabPromise(a, b) {
+    return (b.score - a.score) || (b.step - a.step) || (b.worksShare - a.worksShare) || (b.apiTesters - a.apiTesters)
+        || (b.createdAtMs - a.createdAtMs) || (a.order - b.order);
 }
 
 function labViews(builds, mode) {
     const ranked = [];
-    const waiting = [];
     const shown = labShownModes(mode);
     for (let i = 0; i < builds.length; i++) {
         const b = builds[i];
         const views = shown.map(m => labModeView(b, m)).filter(v => v && labViewScore(v) !== null);
         const counting = views.filter(v => labModeCounts(b, v.rt)).sort(compareLabViews);
-        if (counting.length > 0) {
-            ranked.push({ view: counting[0], qualified: true });
-            continue;
-        }
-        const bestWaiting = views.length > 0 ? views.slice().sort(compareWaitingViews)[0] : null;
-        const base = bestWaiting || Object.assign({}, b, {
-            rt: mode || "",
-            testers: 0,
-            lab: null,
-            gta: {},
-            byVendor: {},
-            fpsRange: null,
-            need: null,
-            memoryAtLeast: null,
-            worksShare: null,
-            crashesPerHour: null
-        });
-        waiting.push({
-            view: base,
-            qualified: false,
-            testers: views.reduce((n, v) => Math.max(n, Number(v.testers) || 0), 0),
-            topScore: views.reduce((n, v) => Math.max(n, labViewScore(v)), -1),
-            toGo: labModeToGo(b, mode),
-            earn: labEarn(b, b.id, shown).n
-        });
+        if (counting.length > 0)
+            ranked.push({ view: counting[0], qualified: true, tab: "ranked" });
     }
     ranked.sort((x, y) => compareLabViews(x.view, y.view));
-    waiting.sort(compareWaitingEntries);
-    return { ranked: ranked, waiting: waiting };
+    return ranked;
 }
 
 function labFurthestStep(gta) {
@@ -1383,9 +1365,11 @@ function labFeatures(features) {
     });
 }
 
-function labModeSummaries(b, id) {
+function labModeSummaries(b, id, open) {
     const modes = b.modes && typeof b.modes === "object" ? b.modes : {};
     const noted = labNoticeMode(id);
+    const short = !labModeCounts(b, "");
+    const next = open ? labNextMode(b, id, LAB_MODES) : "";
     return LAB_MODES.map(mode => {
         let src = modes[mode] && typeof modes[mode] === "object" ? modes[mode] : null;
         if (!src && b.rt === mode && b.lab) {
@@ -1409,6 +1393,8 @@ function labModeSummaries(b, id) {
         const toGo = labModeToGo(b, mode);
         const pts = labRankedPoints(b, id, mode, testers);
         const isNoticed = noted === mode;
+        const quiet = isNoticed || !open;
+        const toGoText = counts || quiet ? "" : (toGo > 0 ? toGo + " to go" : "");
         return {
             mode: mode,
             label: labRtLabel(mode),
@@ -1418,10 +1404,13 @@ function labModeSummaries(b, id) {
             missing: missing,
             missingText: missing.length > 0 ? "Lacks " + labMissingPhrase(missing) : "",
             toGo: counts ? 0 : toGo,
-            toGoText: counts || isNoticed ? "" : (toGo > 0 ? toGo + " to go" : ""),
+            toGoText: toGoText,
+            toGoLabel: short ? "On the bar" : "In the race",
+            toGoTip: toGoText.length > 0 ? labToGoTip(toGo, mode, short) : "",
+            isNext: mode === next,
             points: pts.n,
-            pointsText: isNoticed ? "" : labPointsText(pts.n),
-            pointsTip: isNoticed ? "" : pts.tip,
+            pointsText: quiet ? "" : labPointsText(pts.n),
+            pointsTip: quiet ? "" : pts.tip,
             noticed: isNoticed,
             isMain: b.rt === mode,
             score: score,
@@ -1448,7 +1437,7 @@ function normalizeLabApiBuilds(apiBuildsRaw) {
         if (Number(apiBuildsRaw.endorsementsNeeded) > 0)
             needed = Number(apiBuildsRaw.endorsementsNeeded);
     }
-    const byId = {};
+    const byId = Object.create(null);
     const items = [];
     for (let i = 0; i < list.length; i++) {
         const x = list[i];
@@ -1467,12 +1456,31 @@ function normalizeLabApiBuilds(apiBuildsRaw) {
                 : (x.endorsePoints !== null && x.endorsePoints !== undefined ? x.endorsePoints : x.endorsements)) || 0,
             testers: Number(x.testers) || 0,
             createdAtMs: parseMs(x.createdAt !== undefined ? x.createdAt : x.created_at),
-            testingAtMs: parseMs(x.testingAt !== undefined ? x.testingAt : x.testing_at)
+            testingAtMs: parseMs(x.testingAt !== undefined ? x.testingAt : x.testing_at),
+            order: i
         };
-        byId[meta.id] = meta;
+        if (!byId[meta.id])
+            byId[meta.id] = meta;
         items.push(meta);
     }
     return { byId: byId, items: items, endorsementsNeeded: needed };
+}
+
+function labRepoLink(repo) {
+    const none = { url: "", label: "", hostLabel: "", isGitHub: false };
+    if (typeof repo !== "string" || repo.length === 0)
+        return none;
+    const gh = safeGitHubUrl(repo, "");
+    if (gh)
+        return { url: gh, label: repo, hostLabel: "GitHub", isGitHub: true };
+    const m = /^([a-z0-9.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(repo);
+    if (!m)
+        return none;
+    const host = labOwn(LAB_CODE_HOSTS, m[1]);
+    const dots = s => s === "." || s === "..";
+    if (!host || dots(m[2]) || dots(m[3]))
+        return none;
+    return { url: "https://" + m[1] + "/" + m[2] + "/" + m[3], label: repo, hostLabel: String(host), isGitHub: false };
 }
 
 function labBuildUrls(id) {
@@ -1483,14 +1491,63 @@ function labBuildUrls(id) {
     };
 }
 
+function labFpsUrl(id, rt) {
+    return PORTWATCH_SITE + "/fps/#build=" + encodeURIComponent(id) + (rt === "on" || rt === "off" ? "&rt=" + rt : "");
+}
+
+function labApiOnlyView(row) {
+    return {
+        id: row.id,
+        name: row.name,
+        repo: row.repo,
+        source: row.source,
+        effortId: row.effortId,
+        testers: 0,
+        rt: "",
+        lab: null,
+        gta: {},
+        byVendor: {},
+        fpsRange: null,
+        need: null,
+        memoryAtLeast: null,
+        worksShare: null,
+        crashesPerHour: null,
+        modes: {}
+    };
+}
+
+function labScoreSoFar(raw, qualified, retired) {
+    const lab = raw && raw.lab && typeof raw.lab === "object" ? raw.lab : null;
+    const score = lab ? finiteOrNull(lab.score) : null;
+    const rt = raw && (raw.rt === "on" || raw.rt === "off") ? raw.rt : "";
+    let tail = ". It doesn't count in the race until the build is on the bar.";
+    if (retired)
+        tail = ". Retired builds are no longer ranked.";
+    else if (qualified)
+        tail = ".";
+    return {
+        score: score,
+        text: score !== null ? formatScore(score) : "—",
+        rt: rt,
+        rtLabel: labRtLabel(rt),
+        tip: score !== null
+            ? "Lab score " + formatScore(score) + (rt ? ", from " + labRtLabel(rt) + " reports" : "") + tail
+            : "No score yet: scores are worked out " + LAB_CADENCE_TEXT + "."
+    };
+}
+
 function normalizeLabItem(entry, ctx) {
     const v = entry.view;
     const id = String(v.id);
     const meta = ctx.apiById[id] || null;
-    const raw = ctx.rawById[id] || v;
+    const raw = ctx.allById[id] || null;
+    const base = raw || v;
+    const tab = entry.tab === "needs" || entry.tab === "retired" ? entry.tab : "ranked";
+    const retired = tab === "retired";
     const repoRaw = (typeof v.repo === "string" && v.repo) ? v.repo : (meta ? meta.repo : "");
-    const openUrl = safeGitHubUrl(repoRaw, "");
-    const isPriv = openUrl.length === 0;
+    const link = labRepoLink(repoRaw);
+    const hasRepo = repoRaw.length > 0;
+    const offGitHub = hasRepo && link.url.length === 0;
     const effortId = String(v.effortId || (meta ? meta.effortId : "") || "");
     const source = meta && meta.source ? meta.source : (typeof v.source === "string" ? v.source : "");
     const effort = effortId && ctx.effortById[effortId] ? ctx.effortById[effortId] : null;
@@ -1501,9 +1558,9 @@ function normalizeLabItem(entry, ctx) {
     const qualified = entry.qualified === true;
     const score = qualified ? finiteOrNull(lab.score) : null;
     const apiOnly = entry.apiOnly === true;
+    const open = !retired;
     const liveTesters = meta ? meta.testers : 0;
     const viewMode = entry.viewMode === "on" || entry.viewMode === "off" ? entry.viewMode : "";
-    const shown = labShownModes(viewMode);
     const g = v.gta || {};
     const fpsRaw = finiteOrNull(g.fps);
     const fps = fpsRaw !== null ? fpsRaw : 0;
@@ -1518,8 +1575,16 @@ function normalizeLabItem(entry, ctx) {
     const rt = v.rt === "on" || v.rt === "off" ? v.rt : "";
     const range = isList(v.fpsRange) && v.fpsRange.length === 2 ? v.fpsRange : null;
     const notice = labNotice(id);
-    const pts = qualified ? labRankedPoints(raw, id, rt, testers) : labWaitingPoints(raw, id, shown);
-    const status = qualified || apiOnly ? null : labWaitingStatus(raw, id, shown, viewMode);
+    const short = !labModeCounts(raw, "");
+    const pts = labShownPoints(raw, id, short);
+    const chip = open && !apiOnly ? labToGoChip(raw, id, short) : { mode: "", toGo: 0, text: "", tip: "" };
+    const showMeters = open && (short || LAB_MODES.some(m => labWaits(raw, m)));
+    const soFar = labScoreSoFar(raw, qualified, retired);
+    let status = null;
+    if (retired)
+        status = { line: LAB_RETIRED_TIP, short: "Retired" };
+    else if (!qualified && !apiOnly)
+        status = labWaitingStatus(raw, id, LAB_MODES, "");
     const statusText = apiOnly ? "Not scored yet" : "";
     const liveTestersText = apiOnly
         ? ((liveTesters > 0 ? plural(liveTesters, "tester", "testers") + " so far" : "No testers yet") + " · scored " + LAB_CADENCE_TEXT)
@@ -1529,21 +1594,32 @@ function normalizeLabItem(entry, ctx) {
         const key = LAB_LADDER_STEPS[i];
         gtaSteps[key] = ladderValue(g[key]);
     }
+    let displayRepo = link.url ? link.label : "No public code";
+    if (offGitHub)
+        displayRepo = LAB_OFF_GITHUB_TEXT;
+    else if (!hasRepo && source.length > 0)
+        displayRepo = "Team build · no public code";
     return {
         id: id,
         name: String(v.name || id),
-        repo: isPriv ? "" : repoRaw,
-        displayRepo: isPriv ? (source.length > 0 ? "Team build · no public code" : "No public code") : repoRaw,
-        openUrl: openUrl,
-        isGitHubLink: !isPriv,
-        isPrivate: isPriv,
-        isTeamBuild: isPriv && (source.length > 0 || !effortId),
+        tab: tab,
+        repo: link.url ? link.label : "",
+        displayRepo: displayRepo,
+        openUrl: link.url,
+        isGitHubLink: link.isGitHub,
+        codeHostLabel: link.hostLabel,
+        offGitHub: offGitHub,
+        isPrivate: !hasRepo,
+        isTeamBuild: !hasRepo && (source.length > 0 || !effortId),
         source: source,
         apiRepo: meta ? meta.repo : "",
         apiStatus: meta ? meta.status : "",
         endorsements: meta ? meta.endorsements : 0,
         liveTesters: liveTesters,
         apiOnly: apiOnly,
+        retired: retired,
+        canReport: open,
+        onBar: !short,
         statusText: statusText,
         liveTestersText: liveTestersText,
         statusLine: apiOnly ? statusText + " · " + liveTestersText : (status ? status.line : ""),
@@ -1562,16 +1638,20 @@ function normalizeLabItem(entry, ctx) {
         minTesters: LAB_MIN_TESTERS,
         rank: 0,
         testers: testers,
-        totalTesters: Number(entry.totalTesters) || testers,
+        totalTesters: raw ? (Number(raw.testers) || 0) : testers,
         reports: Number(v.reports) || 0,
         withEvidence: Number(v.withEvidence) || 0,
         testersText: plural(testers, "tester", "testers"),
-        toGo: qualified ? 0 : (apiOnly ? LAB_MIN_TESTERS : labModeToGo(raw, viewMode)),
-        meters: qualified || apiOnly ? [] : labModeMeters(raw, id, shown),
-        points: pts.n,
-        pointsMode: pts.mode,
-        pointsText: labPointsText(pts.n),
-        pointsTip: pts.tip,
+        toGo: qualified || retired ? 0 : (apiOnly ? LAB_MIN_TESTERS : labModeToGo(raw, viewMode)),
+        nextMode: chip.mode,
+        toGoChipText: chip.text,
+        toGoChipTip: chip.tip,
+        meters: showMeters ? labModeMeters(raw, id, LAB_MODES, short) : [],
+        points: open ? pts.n : 0,
+        pointsMode: open ? pts.mode : "",
+        pointsText: open ? labPointsText(pts.n) : "",
+        pointsTip: open ? pts.tip : "",
+        pointsHot: open && short,
         notice: notice !== null,
         noticeMode: notice ? notice.mode : "",
         noticeText: notice ? notice.text : "",
@@ -1579,6 +1659,11 @@ function normalizeLabItem(entry, ctx) {
         hasScore: score !== null,
         score: score !== null ? score : 0,
         scoreText: score !== null ? formatScore(score) : "—",
+        scoreSoFar: soFar.score,
+        scoreSoFarText: soFar.text,
+        scoreSoFarRt: soFar.rt,
+        scoreSoFarRtLabel: soFar.rtLabel,
+        scoreSoFarTip: soFar.tip,
         fraction: score !== null ? clamp01(score / 100) : 0,
         reached: reached,
         reachedLabel: reached ? milestoneLabel(reached) : "",
@@ -1601,7 +1686,32 @@ function normalizeLabItem(entry, ctx) {
         burst: v.burst === true,
         tracks: labTracks(v),
         features: labFeatures(v.features),
-        modes: labModeSummaries(raw, id),
+        modes: labModeSummaries(base, id, open),
+        statsUrl: urls.statsUrl,
+        reportUrl: open ? urls.reportUrl : "",
+        fpsUrl: labFpsUrl(id, rt)
+    };
+}
+
+function labNominatedItem(x, needed, now) {
+    const urls = labBuildUrls(x.id);
+    const link = labRepoLink(x.repo);
+    return {
+        id: x.id,
+        name: x.name,
+        repo: link.url ? link.label : "",
+        openUrl: link.url,
+        codeHostLabel: link.hostLabel,
+        displayRepo: link.url ? link.label : (x.repo ? LAB_OFF_GITHUB_TEXT : "No public code"),
+        source: x.source,
+        endorsements: x.endorsements,
+        endorsePoints: x.endorsePoints,
+        endorsementsNeeded: needed,
+        endorsementsText: x.endorsePoints + " / " + needed + " endorsement points",
+        progressFraction: clamp01(x.endorsePoints / needed),
+        testers: x.testers,
+        createdAtMs: x.createdAtMs,
+        nominatedAgo: x.createdAtMs > 0 ? formatAgo(x.createdAtMs, now) : "",
         statsUrl: urls.statsUrl,
         reportUrl: urls.reportUrl
     };
@@ -1612,16 +1722,23 @@ function labListFields(rtMode) {
         points: Object.assign({}, LAB_POINTS),
         maxPoints: LAB_POINTS.newBuild,
         cadenceText: LAB_CADENCE_TEXT,
-        waitingTitle: "Needs more reports to go on the bar",
-        waitingSub: labWaitingSub(rtMode),
+        rankedTitle: "Ranked builds",
+        needsTitle: "Needs testers",
+        needsSub: "Not on the bar yet: under " + LAB_MIN_TESTERS + " testers in both RT modes, or a part of the score still unmeasured."
+            + " Reports here earn the most points.",
+        needsEmptyText: "Every open build has its testers.",
+        nominatedTitle: "Nominated",
+        nominatedSub: "Waiting for endorsements from Trusted Testers before they open for testing.",
+        nominatedEmptyText: "No nominations waiting.",
+        retiredTitle: "Retired",
+        retiredSub: "Far behind the others and no longer open for reports. Their reports still count in points and totals.",
+        retiredEmptyText: "No retired builds.",
         emptyRankedText: labEmptyRankedText(rtMode),
-        emptyBarText: labEmptyRankedText(""),
-        nukedTitle: "Nuked",
-        nukedSub: "Taken off GitHub. Kept here for the record: no longer tested or ranked."
+        emptyBarText: labEmptyRankedText("")
     };
 }
 
-function emptyLabModel(rtMode, sortKey, endorsementsNeeded, nukedItems) {
+function emptyLabModel(rtMode, sortKey, endorsementsNeeded) {
     return Object.assign({
         valid: false,
         updatedIso: "",
@@ -1633,21 +1750,21 @@ function emptyLabModel(rtMode, sortKey, endorsementsNeeded, nukedItems) {
         sort: sortKey,
         minTesters: LAB_MIN_TESTERS,
         endorsementsNeeded: endorsementsNeeded,
+        tabsFromApi: false,
         rankedItems: [],
-        waitingItems: [],
+        bestRankedItems: [],
+        needsItems: [],
         nominatedItems: [],
+        retiredItems: [],
         teamBuildItems: [],
-        nukedItems: nukedItems || [],
         byEffortId: {},
+        byRepo: {},
         headline: {
             leader: null,
             score: 0,
             scoreText: "—",
             furthestKey: "",
             furthestLabel: "",
-            top3Average: 0,
-            top3Text: "—",
-            top3AvgText: "—",
             totalTesters: 0,
             rankedCount: 0,
             answer: "Not yet"
@@ -1655,38 +1772,102 @@ function emptyLabModel(rtMode, sortKey, endorsementsNeeded, nukedItems) {
     }, labListFields(rtMode));
 }
 
-function labApiOnlyEntries(apiItems, communityBuilds, mode, nukedIds) {
-    const has = Object.prototype.hasOwnProperty;
-    return apiItems
-        .filter(x => x.status === "testing" && !has.call(communityBuilds, x.id) && !has.call(nukedIds, x.id))
-        .sort((a, b) => (b.testers - a.testers) || (b.testingAtMs - a.testingAtMs) || a.name.localeCompare(b.name))
-        .map(x => ({
-            view: {
-                id: x.id,
-                name: x.name,
-                repo: x.repo,
-                source: x.source,
-                effortId: x.effortId,
-                testers: 0,
-                rt: mode || "",
-                lab: null,
-                gta: {},
-                byVendor: {},
-                fpsRange: null,
-                need: null,
-                memoryAtLeast: null,
-                worksShare: null,
-                crashesPerHour: null,
-                modes: {}
-            },
-            qualified: false,
-            apiOnly: true,
-            earn: LAB_POINTS.newBuild,
-            topScore: -1,
-            toGo: LAB_MIN_TESTERS,
-            testers: 0,
-            apiTesters: x.testers
-        }));
+function isLabCommunity(raw) {
+    return !!raw && typeof raw === "object" && !isList(raw) && !!raw.builds && typeof raw.builds === "object" && !isList(raw.builds);
+}
+
+function labPick(src, fields) {
+    const out = {};
+    for (let i = 0; i < fields.length; i++) {
+        const k = fields[i];
+        if (Object.prototype.hasOwnProperty.call(src, k) && src[k] !== undefined)
+            out[k] = src[k];
+    }
+    return out;
+}
+
+function labCommunityCache(raw) {
+    if (!isLabCommunity(raw))
+        return null;
+    const builds = {};
+    const ids = Object.keys(raw.builds);
+    for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        const b = raw.builds[id];
+        if (id === "__proto__" || !b || typeof b !== "object" || isList(b))
+            continue;
+        const status = b.status || "testing";
+        if (status !== "testing" && status !== "retired")
+            continue;
+        const out = labPick(b, LAB_CACHE_BUILD_FIELDS);
+        if (b.modes && typeof b.modes === "object" && !isList(b.modes)) {
+            out.modes = {};
+            for (let j = 0; j < LAB_MODES.length; j++) {
+                const m = b.modes[LAB_MODES[j]];
+                if (m && typeof m === "object" && !isList(m))
+                    out.modes[LAB_MODES[j]] = labPick(m, LAB_CACHE_MODE_FIELDS);
+            }
+        }
+        builds[id] = out;
+    }
+    const out = { builds: builds };
+    const top = ["updated", "note", "reference", "totals"];
+    for (let i = 0; i < top.length; i++) {
+        if (raw[top[i]] !== undefined && raw[top[i]] !== null)
+            out[top[i]] = raw[top[i]];
+    }
+    return out;
+}
+
+function labCommunityFromCache(cached) {
+    if (typeof cached === "string") {
+        try {
+            return labCommunityCache(JSON.parse(cached));
+        } catch (e) {
+            return null;
+        }
+    }
+    return labCommunityCache(cached);
+}
+
+function labTabRows(api, builds) {
+    if (api.items.length > 0)
+        return { fromApi: true, rows: api.items };
+    const rows = [];
+    const ids = Object.keys(builds);
+    for (let i = 0; i < ids.length; i++) {
+        const e = builds[ids[i]];
+        if (!e || typeof e !== "object")
+            continue;
+        rows.push({
+            id: ids[i],
+            name: String(e.name || ids[i]),
+            repo: typeof e.repo === "string" ? e.repo : "",
+            source: typeof e.source === "string" ? e.source : "",
+            effortId: String(e.effortId || ""),
+            status: String(e.status || "testing"),
+            endorsements: 0,
+            endorsePoints: 0,
+            testers: Number(e.testers) || 0,
+            createdAtMs: 0,
+            testingAtMs: 0,
+            order: i
+        });
+    }
+    return { fromApi: false, rows: rows };
+}
+
+function labLinkOf(item) {
+    return {
+        id: item.id,
+        name: item.name,
+        score: item.hasScore ? item.score : null,
+        scoreText: item.hasScore ? item.scoreText : "",
+        rt: item.rt,
+        rtLabel: item.rtLabel,
+        testers: item.testers,
+        qualified: item.qualified
+    };
 }
 
 function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) {
@@ -1696,7 +1877,6 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const api = normalizeLabApiBuilds(apiBuildsRaw);
     const nukedIds = labNukedLabIds(trackerRaw);
-    const nukedItems = labNukedItems(trackerRaw);
     const isNuked = id => Object.prototype.hasOwnProperty.call(nukedIds, id);
 
     const effortById = {};
@@ -1709,105 +1889,81 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
     }
 
     const nominatedItems = api.items
-        .filter(x => x.status === "nominated" && !isNuked(x.id))
-        .map(x => {
-            const urls = labBuildUrls(x.id);
-            return {
-                id: x.id,
-                name: x.name,
-                repo: safeGitHubUrl(x.repo, "").length > 0 ? x.repo : "",
-                openUrl: safeGitHubUrl(x.repo, ""),
-                source: x.source,
-                endorsements: x.endorsements,
-                endorsePoints: x.endorsePoints,
-                endorsementsNeeded: api.endorsementsNeeded,
-                endorsementsText: x.endorsePoints + " / " + api.endorsementsNeeded + " endorsement points",
-                progressFraction: clamp01(x.endorsePoints / api.endorsementsNeeded),
-                testers: x.testers,
-                createdAtMs: x.createdAtMs,
-                nominatedAgo: x.createdAtMs > 0 ? formatAgo(x.createdAtMs, now) : "",
-                statsUrl: urls.statsUrl,
-                reportUrl: urls.reportUrl
-            };
-        })
-        .sort((a, b) => (b.endorsePoints - a.endorsePoints) || (b.createdAtMs - a.createdAtMs) || a.name.localeCompare(b.name));
+        .filter(x => x.status === "nominated")
+        .sort((a, b) => (b.endorsePoints - a.endorsePoints) || (b.createdAtMs - a.createdAtMs) || (a.order - b.order))
+        .map(x => labNominatedItem(x, api.endorsementsNeeded, now));
 
-    if (!communityData || typeof communityData !== "object" || !communityData.builds || typeof communityData.builds !== "object") {
-        const empty = emptyLabModel(rtMode, sortKey, api.endorsementsNeeded, nukedItems);
+    if (!isLabCommunity(communityData)) {
+        const empty = emptyLabModel(rtMode, sortKey, api.endorsementsNeeded);
         empty.nominatedItems = nominatedItems;
         return empty;
     }
 
-    const rawById = {};
-    const builds = [];
+    const allById = Object.create(null);
+    const raceBuilds = [];
     const ids = Object.keys(communityData.builds);
     for (let i = 0; i < ids.length; i++) {
         const raw = communityData.builds[ids[i]];
         if (!raw || typeof raw !== "object")
             continue;
-        if ((raw.status || "testing") !== "testing" || isNuked(ids[i]))
-            continue;
-        const b = Object.assign({}, raw, { id: ids[i], name: raw.name || ids[i], testers: Number(raw.testers) || 0 });
-        rawById[ids[i]] = b;
-        builds.push(b);
+        const b = Object.assign({}, raw, { id: ids[i], name: raw.name || ids[i], testers: Number(raw.testers) || 0, keyOrder: i });
+        allById[ids[i]] = b;
+        if ((raw.status || "testing") === "testing" && !isNuked(ids[i]))
+            raceBuilds.push(b);
     }
 
-    const ctx = { apiById: api.byId, effortById: effortById, rawById: rawById };
-    const normalizeAll = (list, mode) => list.map(entry => normalizeLabItem(
-        Object.assign({}, entry, {
-            totalTesters: rawById[entry.view.id] ? rawById[entry.view.id].testers : 0,
-            viewMode: mode
-        }), ctx));
+    const ctx = { apiById: api.byId, effortById: effortById, allById: allById };
+    const normalizeAll = (list, mode) => list.map(entry => normalizeLabItem(Object.assign({}, entry, { viewMode: mode }), ctx));
+    const ranks = list => {
+        for (let i = 0; i < list.length; i++)
+            list[i].rank = i + 1;
+        return list;
+    };
 
-    const best = labViews(builds, "");
-    const bestRanked = normalizeAll(best.ranked, "");
-    for (let i = 0; i < bestRanked.length; i++)
-        bestRanked[i].rank = i + 1;
-    const bestWaiting = normalizeAll(best.waiting, "");
-
-    const apiOnly = labApiOnlyEntries(api.items, communityData.builds, rtMode, nukedIds);
-    const withApiOnly = list => list.concat(apiOnly).sort(compareWaitingEntries);
-    let rankedItems = bestRanked;
-    let waitingItems = apiOnly.length > 0 ? normalizeAll(withApiOnly(best.waiting), "") : bestWaiting;
-    if (rtMode) {
-        const filtered = labViews(builds, rtMode);
-        rankedItems = normalizeAll(filtered.ranked, rtMode);
-        for (let i = 0; i < rankedItems.length; i++)
-            rankedItems[i].rank = i + 1;
-        waitingItems = normalizeAll(withApiOnly(filtered.waiting), rtMode);
-    }
+    const bestRanked = ranks(normalizeAll(labViews(raceBuilds, ""), ""));
+    let rankedItems = rtMode ? ranks(normalizeAll(labViews(raceBuilds, rtMode), rtMode)) : bestRanked;
     if (sortKey !== "score")
         rankedItems = rankedItems.slice().sort(LAB_SORTS[sortKey]);
 
-    const allBest = bestRanked.concat(bestWaiting);
-    const teamBuildItems = allBest.filter(item => item.isTeamBuild);
+    const tabs = labTabRows(api, communityData.builds);
+    const keyed = tabs.rows.map(row => ({ row: row, key: labPromiseKey(row, allById[row.id] || null) }));
+    const tabItems = (status, tab, keep) => keyed
+        .filter(x => x.row.status === status && keep(x.row))
+        .sort((x, y) => compareLabPromise(x.key, y.key))
+        .map(x => {
+            const known = allById[x.row.id] || null;
+            return normalizeLabItem({
+                view: known || labApiOnlyView(x.row),
+                qualified: false,
+                apiOnly: !known,
+                tab: tab,
+                viewMode: ""
+            }, ctx);
+        });
+    const needsItems = tabItems("testing", "needs", row => !labModeCounts(allById[row.id] || null, ""));
+    const retiredItems = tabItems("retired", "retired", () => true);
+
+    const openItems = bestRanked.concat(needsItems);
+    const teamBuildItems = openItems.filter(item => item.isTeamBuild);
     const byEffortId = {};
-    for (let i = 0; i < allBest.length; i++) {
-        const item = allBest[i];
-        if (!item.effortId)
-            continue;
-        byEffortId[item.effortId] = {
-            id: item.id,
-            name: item.name,
-            score: item.hasScore ? item.score : null,
-            scoreText: item.hasScore ? item.scoreText : "",
-            rt: item.rt,
-            rtLabel: item.rtLabel,
-            testers: item.testers,
-            qualified: item.qualified
-        };
+    const byRepo = {};
+    for (let i = 0; i < openItems.length; i++) {
+        const item = openItems[i];
+        if (item.effortId && item.effortId !== "__proto__" && !Object.prototype.hasOwnProperty.call(byEffortId, item.effortId))
+            byEffortId[item.effortId] = labLinkOf(item);
+        const repoKey = item.isGitHubLink ? item.repo.toLowerCase() : "";
+        if (repoKey && !Object.prototype.hasOwnProperty.call(byRepo, repoKey))
+            byRepo[repoKey] = labLinkOf(item);
     }
 
     const leader = bestRanked.length > 0 ? bestRanked[0] : null;
     let furthestIdx = -1;
     for (let i = 0; i < bestRanked.length; i++) {
-        const idx = MILESTONES.findIndex(m => m.key === bestRanked[i].reached);
+        const idx = Math.max(0, MILESTONES.findIndex(m => m.key === bestRanked[i].reached));
         if (idx > furthestIdx)
             furthestIdx = idx;
     }
     const furthest = furthestIdx >= 0 ? MILESTONES[furthestIdx] : null;
-    const top3 = bestRanked.slice(0, 3);
-    const top3Average = top3.length > 0 ? round1(top3.reduce((s, b) => s + b.score, 0) / top3.length) : 0;
     const leaderScore = leader ? leader.score : 0;
     const totals = communityData.totals || {};
 
@@ -1822,21 +1978,21 @@ function buildLabModel(communityData, apiBuildsRaw, trackerRaw, options, nowMs) 
         sort: sortKey,
         minTesters: LAB_MIN_TESTERS,
         endorsementsNeeded: api.endorsementsNeeded,
+        tabsFromApi: tabs.fromApi,
         rankedItems: rankedItems,
-        waitingItems: waitingItems,
+        bestRankedItems: bestRanked,
+        needsItems: needsItems,
         nominatedItems: nominatedItems,
+        retiredItems: retiredItems,
         teamBuildItems: teamBuildItems,
-        nukedItems: nukedItems,
         byEffortId: byEffortId,
+        byRepo: byRepo,
         headline: {
             leader: leader,
             score: leaderScore,
             scoreText: leader ? leader.scoreText : "—",
             furthestKey: furthest ? furthest.key : "",
             furthestLabel: furthest ? furthest.label : "",
-            top3Average: top3Average,
-            top3Text: top3.length > 0 ? formatScore(top3Average) : "—",
-            top3AvgText: top3.length > 0 ? formatScore(top3Average) : "—",
             totalTesters: Number(totals.testers) || 0,
             rankedCount: bestRanked.length,
             answer: headlineAnswer(furthest ? furthest.key : "", leaderScore)
@@ -1994,6 +2150,8 @@ function labBarLeader(item) {
         displayRepo: item.displayRepo,
         openUrl: item.openUrl,
         isGitHubLink: item.isGitHubLink,
+        codeHostLabel: item.codeHostLabel,
+        offGitHub: item.offGitHub,
         score: item.score,
         scoreText: item.scoreText,
         playable: item.playable,

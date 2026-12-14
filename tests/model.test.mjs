@@ -426,6 +426,10 @@ const labApi = {
     builds: [
         { id: "whiplash-nvidia", name: "Whiplash-NVIDIA", repo: null, source: "Build files: shared as a torrent in Whiplash's own server. PortWatch doesn't link or check them.", effort_id: null, status: "testing", created_at: 1796053486105, testing_at: 1796053486105, endorsements: 0, testers: 54 },
         { id: "victory-nvidia", name: "VIctory-NVIDIA", repo: "trustno1-coder/VIctory-NVIDIA", source: null, effort_id: "victory-nvidia", status: "testing", endorsements: 0, testers: 725 },
+        { id: "whiplash-amd", name: "Whiplash-AMD", repo: null, source: null, effort_id: null, status: "testing", created_at: 1796053486000, endorsements: 0, testers: 40 },
+        { id: "slaktarnvi", name: "SlaktarnVI", repo: "Slaktarn700/SlaktarnVI", source: null, effort_id: null, status: "testing", created_at: 1796000000000, endorsements: 0, testers: 20 },
+        { id: "fresh", name: "Fresh Build", repo: "Org/fresh", source: null, effort_id: null, status: "testing", created_at: 1796100000000, endorsements: 0, testers: 0 },
+        { id: "held", name: "Held Build", repo: "Org/held", source: null, effort_id: null, status: "held", endorsements: 0, testers: 400 },
         { id: "nvictory", name: "NVIctory", repo: "n-romanovich/NVIctory", source: null, status: "nominated", created_at: 1796019279482, endorsements: 4, testers: 0 },
         { id: "badrepo", name: "Bad", repo: "http://evil.example/x", status: "nominated", endorsements: 9, testers: 0 }
     ]
@@ -461,7 +465,7 @@ const labTracker = {
     assert.equal(Model.safeNewsUrl(null), "");
 }
 
-// 11. Lab model: best mode ranking, waiting list, team builds, tracks, vendors, features, modes
+// 11. Lab model: best mode ranking, Needs testers, team builds, tracks, vendors, features, modes
 {
     const lab = Model.buildLabModel(labCommunity, labApi, labTracker, {}, NOW);
     assert.equal(lab.valid, true);
@@ -471,7 +475,7 @@ const labTracker = {
 
     eq(lab.rankedItems.map((i) => i.id), ["foxhound", "victory-nvidia"]);
     eq(lab.rankedItems.map((i) => i.rank), [1, 2]);
-    assert.ok(!lab.rankedItems.concat(lab.waitingItems).some((i) => i.id === "held"));
+    assert.ok(!lab.rankedItems.concat(lab.needsItems, lab.retiredItems).some((i) => i.id === "held"));
 
     const fox = lab.rankedItems[0];
     assert.equal(fox.qualified, true);
@@ -500,10 +504,16 @@ const labTracker = {
     assert.equal(fox.gta.playable, 1);
     assert.equal(fox.tracks[2].valueText, "14.1 GB VRAM · 28 GB RAM");
     eq(fox.runsOn.map((c) => [c.name, c.kind, c.works, c.assumed, c.mode]), [["Windows", "os", true, true, ""], ["NVIDIA", "gpu", true, false, "off"], ["AMD", "gpu", true, false, "off"]]);
-    assert.equal(fox.points, 2);
-    assert.equal(fox.pointsText, "+2 points");
-    assert.equal(fox.pointsMode, "off");
-    assert.ok(fox.pointsTip.endsWith("With RT on it's 9: fewer people have tested that."));
+    assert.equal(fox.points, 9);
+    assert.equal(fox.pointsText, "+9 points");
+    assert.equal(fox.pointsMode, "on");
+    assert.ok(fox.pointsTip.startsWith("A report now earns 2 points with RT off and 9 with RT on, plus 10 with a 4K screenshot."));
+    assert.equal(fox.toGoChipText, "RT on: 1 to go");
+    assert.equal(fox.toGoChipTip, "1 more report with RT on and its RT on score counts in the race");
+    eq(fox.meters.map((m) => [m.mode, m.enough, m.isNext, m.toGoText, m.missing.map((p) => p.label).join(",")]), [["on", true, true, "1 to go", "Memory"], ["off", true, false, "", ""]]);
+    assert.equal(fox.fpsUrl, "https://portwatch-vi.xyz/fps/#build=foxhound&rt=off");
+    assert.equal(fox.codeHostLabel, "GitHub");
+    assert.equal(fox.canReport, true);
     assert.equal(fox.notice, false);
     assert.equal(fox.noticeText, "");
     eq(plain(fox.features), []);
@@ -514,6 +524,9 @@ const labTracker = {
     assert.equal(vic.siteScoreText, "90%");
     assert.equal(vic.testers, 509);
     assert.equal(vic.liveTesters, 725);
+    assert.equal(vic.points, 4);
+    assert.equal(vic.toGoChipText, "");
+    eq(vic.meters, []);
     assert.equal(vic.tracks[2].valueText, "13.7 GB VRAM · Over 35 GB RAM");
     eq(vic.runsOn.map((c) => c.name), ["Windows", "NVIDIA", "AMD"]);
     assert.equal(vic.features.length, 11);
@@ -528,15 +541,19 @@ const labTracker = {
     assert.equal(vic.modes[1].worksShareText, "77%");
     assert.equal(vic.modes[1].crashesText, "1 / h");
 
-    eq(lab.waitingItems.map((i) => i.id), ["whiplash-nvidia", "whiplash-amd", "slaktarnvi", "fresh"]);
-    const wn = lab.waitingItems.find((i) => i.id === "whiplash-nvidia");
+    eq(lab.needsItems.map((i) => i.id), ["whiplash-nvidia", "whiplash-amd", "slaktarnvi", "fresh"]);
+    eq(lab.retiredItems, []);
+    const wn = lab.needsItems.find((i) => i.id === "whiplash-nvidia");
     assert.equal(wn.qualified, false);
     assert.equal(wn.rank, 0);
     assert.equal(wn.hasScore, false);
     assert.equal(wn.scoreText, "—");
-    assert.equal(wn.testers, 16);
+    assert.equal(wn.testers, 32);
     assert.equal(wn.totalTesters, 32);
-    assert.equal(wn.testersText, "16 testers");
+    assert.equal(wn.testersText, "32 testers");
+    assert.equal(wn.scoreSoFarText, "58.2%");
+    assert.equal(wn.scoreSoFarRtLabel, "RT on");
+    assert.equal(wn.toGoChipText, "RT on: 9 to go");
     assert.equal(wn.notice, true);
     assert.equal(wn.noticeMode, "off");
     assert.ok(wn.noticeText.startsWith("Known issue: the Whiplash team says"));
@@ -556,18 +573,19 @@ const labTracker = {
     assert.equal(wn.modes[0].testers, 16);
     assert.equal(wn.modes[0].counts, false);
 
-    const wa = lab.waitingItems.find((i) => i.id === "whiplash-amd");
-    assert.equal(wa.testers, 17);
+    const wa = lab.needsItems.find((i) => i.id === "whiplash-amd");
+    assert.equal(wa.testers, 28);
     assert.equal(wa.hasScore, false);
     assert.equal(wa.isTeamBuild, true);
     assert.equal(wa.source, "");
 
-    const slak = lab.waitingItems.find((i) => i.id === "slaktarnvi");
-    assert.equal(slak.testers, 11);
+    const slak = lab.needsItems.find((i) => i.id === "slaktarnvi");
+    assert.equal(slak.testers, 16);
+    eq(slak.runsOn.map((c) => c.name + (c.only ? "!" : "")), ["Linux!"]);
     assert.equal(slak.rtLabel, "RT off");
     assert.equal(slak.isTeamBuild, false);
 
-    const fresh = lab.waitingItems.find((i) => i.id === "fresh");
+    const fresh = lab.needsItems.find((i) => i.id === "fresh");
     assert.equal(fresh.testers, 0);
     assert.equal(fresh.toGo, 25);
     assert.equal(fresh.statusLine, "Not on the bar yet: no testers yet. It needs 25 in one RT mode, with its frame rate, fidelity and memory use measured.");
@@ -576,6 +594,8 @@ const labTracker = {
     assert.equal(fresh.tracks.length, 3);
     assert.ok(fresh.tracks.every((t) => t.locked && t.fraction === 0 && t.needText === ""));
     eq(fresh.modes.map((m) => m.hasData), [false, false]);
+    assert.equal(fresh.apiOnly, false);
+    assert.equal(fresh.scoreSoFarText, "—");
 
     eq(lab.teamBuildItems.map((i) => i.id).sort(), ["whiplash-amd", "whiplash-nvidia"]);
 
@@ -599,8 +619,7 @@ const labTracker = {
     assert.equal(lab.headline.furthestKey, "playable");
     assert.equal(lab.headline.answer, "Sort of");
     assert.equal(lab.headline.rankedCount, 2);
-    assert.equal(lab.headline.top3Text, "61%");
-    assert.equal(lab.headline.top3AvgText, "61%");
+    assert.ok(!("top3Text" in lab.headline) && !("top3AvgText" in lab.headline));
     assert.equal(lab.headline.totalTesters, 946);
 
     const all = JSON.stringify(plain(lab));
@@ -608,7 +627,7 @@ const labTracker = {
     assert.ok(!/magnet:/.test(all));
 }
 
-// 12. Lab RT filter and sorting
+// 12. Lab RT filter and sorting: the RT chip re-ranks only the Ranked list
 {
     const on = Model.buildLabModel(labCommunity, labApi, labTracker, { rtMode: "on" }, NOW);
     assert.equal(on.rtMode, "on");
@@ -617,24 +636,20 @@ const labTracker = {
     assert.equal(on.rankedItems[0].testers, 126);
     assert.equal(on.rankedItems[0].points, 4);
     eq(on.rankedItems[0].runsOn.map((c) => c.name), ["Windows", "NVIDIA", "AMD"]);
-    eq(on.waitingItems.map((i) => i.id + ":" + i.testers + ":" + i.points), ["whiplash-nvidia:16:20", "whiplash-amd:17:20", "slaktarnvi:6:20", "fresh:0:20", "foxhound:53:9"]);
-    const foxOn = on.waitingItems[4];
-    assert.equal(foxOn.shortView, true);
-    assert.equal(foxOn.hasScore, false);
-    assert.equal(foxOn.fpsText, "9.9 FPS");
-    assert.equal(foxOn.reachedLabel, "Playable");
-    assert.equal(foxOn.statusLine, "Not ranked with RT on yet: RT on lacks memory use.");
-    eq(foxOn.meters.map((m) => [m.mode, m.enough, m.missing.map((p) => p.label + ":" + p.needText).join(",")]), [["on", true, "Memory:"]]);
+    eq(on.needsItems.map((i) => i.id + ":" + i.testers + ":" + i.points), ["whiplash-nvidia:32:20", "whiplash-amd:28:20", "slaktarnvi:16:20", "fresh:0:20"]);
+    eq(on.needsItems, Model.buildLabModel(labCommunity, labApi, labTracker, {}, NOW).needsItems);
+    assert.ok(!on.rankedItems.concat(on.needsItems).some((i) => i.id === "foxhound"));
+    eq(on.bestRankedItems.map((i) => i.id + ":" + i.rt), ["foxhound:off", "victory-nvidia:off"]);
     assert.equal(on.headline.leader.id, "foxhound");
 
     const off = Model.buildLabModel(labCommunity, labApi, labTracker, { rtMode: "off" }, NOW);
     eq(off.rankedItems.map((i) => i.id), ["foxhound", "victory-nvidia"]);
-    const wnOff = off.waitingItems.find((i) => i.id === "whiplash-nvidia");
-    assert.equal(wnOff.rt, "off");
-    assert.equal(wnOff.testers, 16);
+    const wnOff = off.needsItems.find((i) => i.id === "whiplash-nvidia");
+    assert.equal(wnOff.rt, "on");
+    assert.equal(wnOff.testers, 32);
     assert.equal(wnOff.points, 20);
-    assert.equal(wnOff.pointsMode, "off");
-    eq(wnOff.meters.map((m) => [m.mode, m.isNext, m.toGoText]), [["off", false, ""]]);
+    assert.equal(wnOff.pointsMode, "on");
+    eq(wnOff.meters.map((m) => [m.mode, m.isNext, m.toGoText]), [["on", true, "9 to go"], ["off", false, ""]]);
 
     const bogus = Model.buildLabModel(labCommunity, labApi, labTracker, { rtMode: "maybe", sort: "nope" }, NOW);
     assert.equal(bogus.rtMode, "");
@@ -653,7 +668,9 @@ const labTracker = {
     assert.equal(empty.valid, false);
     assert.equal(empty.headline.leader, null);
     assert.equal(empty.rankedItems.length, 0);
-    assert.equal(empty.waitingItems.length, 0);
+    assert.equal(empty.needsItems.length, 0);
+    assert.equal(empty.retiredItems.length, 0);
+    eq(plain(empty.byRepo), {});
     assert.equal(empty.nominatedItems.length, 0);
 
     const apiOnly = Model.buildLabModel(undefined, labApi.builds, undefined, undefined, NOW);
@@ -663,7 +680,9 @@ const labTracker = {
 
     const noApi = Model.buildLabModel(labCommunity, undefined, undefined, undefined, NOW);
     assert.equal(noApi.valid, true);
-    const wn = noApi.waitingItems.find((i) => i.id === "whiplash-nvidia");
+    assert.equal(noApi.tabsFromApi, false);
+    eq(noApi.needsItems.map((i) => i.id), ["whiplash-nvidia", "whiplash-amd", "slaktarnvi", "fresh"]);
+    const wn = noApi.needsItems.find((i) => i.id === "whiplash-nvidia");
     assert.equal(wn.source, "");
     assert.equal(wn.isTeamBuild, true);
     assert.equal(noApi.rankedItems[1].effortName, "");
@@ -802,17 +821,18 @@ const labTracker = {
         }
     };
     const m = Model.buildLabModel(mixed, null, null, { sort: "fps" }, NOW);
-    eq(m.waitingItems.map((i) => i.id), ["unmeasured", "gta6-engine"]);
-    const gta = m.waitingItems[1];
+    eq(m.needsItems.map((i) => i.id), ["unmeasured", "gta6-engine"]);
+    const gta = m.needsItems[1];
     assert.equal(gta.id, "gta6-engine");
-    assert.equal(gta.rt, "off");
-    assert.equal(gta.rtLabel, "RT off");
-    assert.equal(gta.testers, 16);
+    assert.equal(gta.rt, "on");
+    assert.equal(gta.rtLabel, "RT on");
+    assert.equal(gta.testers, 23);
+    assert.equal(gta.toGoChipText, "RT off: 9 to go");
     assert.equal(gta.burst, true);
     assert.equal(gta.statusLine, "Not on the bar yet: 16 of 25 testers with RT off (9 to go).");
 
     eq(m.rankedItems.map((i) => i.id), ["measured"]);
-    const nofps = m.waitingItems[0];
+    const nofps = m.needsItems[0];
     assert.equal(nofps.hasFps, false);
     assert.equal(nofps.tracks[0].valueText, "—");
     assert.equal(nofps.tracks[0].needText, "Needs 3 reports");
@@ -831,7 +851,7 @@ const labTracker = {
     assert.equal(Model.safeNewsUrl("file:///etc/passwd"), "");
 }
 
-// 18. Points per RT mode, waiting status lines, API-only testing builds, RT filter and per-mode points
+// 18. Points per RT mode, Needs status lines, API-only testing builds, and Needs independent of the RT chip
 {
     const playable = { loads: 1, boots: 1, menu: 1, world: 1, playable: 1 };
     const measured = { perf: 0, render: 0, memory: 0 };
@@ -864,17 +884,19 @@ const labTracker = {
         endorsementsNeeded: 5,
         builds: [
             { id: "ranked", name: "Ranked", repo: "Org/ranked", status: "testing", testers: 70 },
+            { id: "four", name: "Four", repo: "Org/four", status: "testing", testers: 4, created_at: 2 },
+            { id: "five", name: "Five", repo: "Org/five", status: "testing", testers: 5, created_at: 1 },
             { id: "quiet", name: "Quiet", repo: null, source: null, status: "testing", testers: 0 },
             { id: "newbie", name: "Newbie", repo: "Org/newbie", status: "testing", testers: 3, testing_at: 1796053486105 },
-            { id: "oldheld", name: "Old", repo: "Org/old", status: "testing", testers: 9 },
+            { id: "oldheld", name: "Old", repo: "Org/old", status: "held", testers: 9 },
             { id: "pending", name: "Pending", repo: "Org/pending", status: "nominated", endorsements: 2, testers: 0 }
         ]
     };
-    const find = (lab, id) => lab.rankedItems.concat(lab.waitingItems).find((i) => i.id === id) || null;
-    const curve = "20 under 25 testers, 5 at 100, never under 2. A 4K screenshot adds 10.";
-    const cardTip = (mode) => "What a report with RT " + mode + " earns now. Builds with fewer testers pay more: " + curve;
+    const find = (lab, id) => lab.rankedItems.concat(lab.needsItems, lab.retiredItems).find((i) => i.id === id) || null;
+    const nowTip = (off, on) => "A report now earns " + off + " points with RT off and " + on + " with RT on, plus 10 with a 4K screenshot."
+        + " Builds with fewer testers pay more: 20 points under 25 testers in the RT mode you test, 5 at 100, never under 2.";
     const waitTip = "A report here earns 20 points while the build has under 25 testers in that RT mode. Builds with more testers pay less (5 at 100 testers, never under 2), and a 4K screenshot adds 10.";
-    const subBase = "A build joins the bar and the race once 25 people have tested it in the same mode, with RT on or off, and its frame rate, fidelity and memory use are all measured. Until then, a report on it earns up to 20 points, the most any build pays.";
+    const needsSub = "Not on the bar yet: under 25 testers in both RT modes, or a part of the score still unmeasured. Reports here earn the most points.";
 
     eq(plain(Model.LAB_POINTS), { newBuild: 20, floor: 2, screenshot: 10, log: 25 });
     assert.equal(Model.LAB_PROVISIONAL_MIN_TESTERS, undefined);
@@ -892,41 +914,58 @@ const labTracker = {
     assert.equal(Model.labModeCounts(rb, "off"), true);
     assert.equal(Model.labModeCounts(rb, "on"), false);
     assert.equal(Model.labModeCounts(rb, ""), true);
+    assert.equal(Model.labNextMode(rb, "ranked", ["on", "off"]), "on");
+    assert.equal(Model.labNextMode(needCommunity.builds.both, "both", ["on", "off"]), "");
 
     const best = Model.buildLabModel(needCommunity, needApi, null, {}, NOW);
     eq(plain(best.points), { newBuild: 20, floor: 2, screenshot: 10, log: 25 });
     assert.equal(best.maxPoints, 20);
     assert.equal(best.cadenceText, "about every 15 minutes");
-    assert.equal(best.waitingTitle, "Needs more reports to go on the bar");
-    assert.equal(best.waitingSub, subBase + " If you can choose, test the outlined mode: it's the closest.");
+    assert.equal(best.needsTitle, "Needs testers");
+    assert.equal(best.needsSub, needsSub);
+    assert.equal(best.nominatedTitle, "Nominated");
+    assert.equal(best.nominatedSub, "Waiting for endorsements from Trusted Testers before they open for testing.");
+    assert.equal(best.nominatedEmptyText, "No nominations waiting.");
+    assert.equal(best.retiredSub, "Far behind the others and no longer open for reports. Their reports still count in points and totals.");
     assert.equal(best.emptyRankedText, "No build has 25 testers and a fully measured score in either RT mode yet, so none is ranked.");
     assert.equal(best.emptyBarText, best.emptyRankedText);
     assert.equal(best.bonusText, undefined);
     assert.equal(best.waitingNote, undefined);
+    assert.equal(best.waitingTitle, undefined);
 
     eq(best.rankedItems.map((i) => i.id), ["ranked", "both"]);
-    eq(best.waitingItems.map((i) => i.id + ":" + i.testers), ["four:4", "five:5", "newbie:0", "quiet:0"]);
+    eq(best.needsItems.map((i) => i.id + ":" + i.testers), ["four:4", "five:5", "newbie:0", "quiet:0"]);
     eq(best.nominatedItems.map((i) => i.id), ["pending"]);
+    eq(best.retiredItems, []);
     assert.equal(find(best, "pending"), null);
     assert.equal(find(best, "oldheld"), null);
 
     const ranked = best.rankedItems[0];
     assert.equal(ranked.waiting, false);
-    assert.equal(ranked.points, 10);
-    assert.equal(ranked.pointsMode, "off");
-    assert.equal(ranked.pointsText, "+10 points");
-    assert.equal(ranked.pointsTip, cardTip("off") + " With RT on it's 20: fewer people have tested that.");
+    assert.equal(ranked.points, 20);
+    assert.equal(ranked.pointsMode, "on");
+    assert.equal(ranked.pointsText, "+20 points");
+    assert.equal(ranked.pointsTip, nowTip(10, 20));
     assert.equal(ranked.statusLine, "");
-    eq(ranked.meters, []);
+    assert.equal(ranked.toGoChipText, "RT on: 15 to go");
+    assert.equal(ranked.toGoChipTip, "15 more reports with RT on and its RT on score counts in the race");
+    eq(ranked.meters.map((m) => [m.mode, m.countText, m.enough, m.isNext, m.toGoText]), [["on", "10/25", false, true, "15 to go"], ["off", "50/25", true, false, ""]]);
+    assert.equal(ranked.meters[0].tip, "RT on: 10 of 25 testers, and its score still lacks frame rate, graphical fidelity, memory use. At least 15 more reports and its RT on score counts in the race.");
+    assert.equal(ranked.meters[1].tip, "RT off: 50 testers, its score counts on the bar.");
     eq(ranked.modes.map((m) => [m.mode, m.testers, m.needsTesters, m.counts, m.pointsText]), [["on", 10, true, false, "+20 points"], ["off", 50, false, true, "+10 points"]]);
     assert.equal(ranked.modes[0].missingText, "Lacks frame rate, graphical fidelity and memory use");
     assert.equal(ranked.modes[0].toGoText, "15 to go");
+    assert.equal(ranked.modes[0].toGoLabel, "In the race");
+    assert.equal(ranked.modes[0].isNext, true);
     assert.equal(ranked.modes[1].missingText, "");
     assert.equal(ranked.modes[1].toGoText, "");
     const both = best.rankedItems[1];
     assert.equal(both.rt, "on");
-    assert.equal(both.points, 17);
-    assert.equal(both.pointsTip, cardTip("on") + " With RT off it's 19: fewer people have tested that.");
+    assert.equal(both.points, 19);
+    assert.equal(both.pointsMode, "off");
+    assert.equal(both.pointsTip, nowTip(19, 17));
+    assert.equal(both.toGoChipText, "");
+    eq(both.meters, []);
     eq(both.modes.map((m) => [m.counts, m.points]), [[true, 17], [true, 19]]);
 
     const five = find(best, "five");
@@ -934,20 +973,25 @@ const labTracker = {
     assert.equal(five.qualified, false);
     assert.equal(five.hasScore, false);
     assert.equal(five.scoreText, "—");
+    assert.equal(five.scoreSoFarText, "12%");
+    assert.equal(five.scoreSoFarRt, "off");
     assert.equal(five.points, 20);
     assert.equal(five.pointsText, "+20 points");
     assert.equal(five.pointsTip, waitTip);
+    assert.equal(five.pointsHot, true);
     assert.equal(five.statusLine, "Not on the bar yet: 5 of 25 testers with RT off (20 to go).");
     assert.equal(five.statusShort, "5/25 testers with RT off");
     assert.equal(five.toGo, 20);
     assert.equal(five.testersText, "5 testers");
     assert.equal(five.provisionalScoreText, undefined);
     eq(five.meters.map((m) => [m.mode, m.countText, m.enough, m.isNext, m.toGoText]), [["on", "0/25", false, false, ""], ["off", "5/25", false, true, "20 to go"]]);
-    assert.equal(five.meters[1].tip, "RT off: 5 of 25 testers. 20 more and the build goes on the bar.");
-    assert.equal(five.meters[1].toGoTip, "At least 20 more reports and this mode goes on the bar.");
+    assert.equal(five.meters[1].tip, "RT off: 5 of 25 testers. At least 20 more reports and the build goes on the bar.");
+    assert.equal(five.meters[1].toGoTip, "At least 20 more reports with RT off and the build goes on the bar.");
+    assert.equal(five.toGoChipText, "RT off: 20 to go");
     assert.equal(five.apiOnly, false);
     assert.equal(five.statusText, "");
     eq(five.modes.map((m) => m.needsTesters), [true, true]);
+    eq(five.modes.map((m) => m.toGoLabel), ["On the bar", "On the bar"]);
 
     const four = find(best, "four");
     assert.equal(four.testers, 4);
@@ -971,10 +1015,12 @@ const labTracker = {
     assert.equal(newbie.waiting, true);
     assert.equal(newbie.points, 20);
     assert.equal(newbie.pointsTip, waitTip);
-    eq(newbie.meters, []);
+    eq(newbie.meters.map((m) => [m.mode, m.countText, m.isNext]), [["on", "0/25", false], ["off", "0/25", false]]);
+    assert.equal(newbie.toGoChipText, "");
     assert.equal(newbie.rt, "");
     assert.equal(newbie.openUrl, "https://github.com/Org/newbie");
     assert.equal(newbie.reportUrl, "https://portwatch-vi.xyz/lab/#report/newbie");
+    assert.equal(newbie.fpsUrl, "https://portwatch-vi.xyz/fps/#build=newbie");
     assert.equal(newbie.testingAtMs, 1796053486105);
     assert.ok(newbie.tracks.every((t) => t.locked && t.valueText === "—"));
     eq(plain(newbie.features), []);
@@ -985,43 +1031,36 @@ const labTracker = {
     assert.equal(quiet.isPrivate, true);
     assert.equal(quiet.isTeamBuild, true);
     assert.equal(quiet.liveTestersText, "No testers yet · scored about every 15 minutes");
-    eq(best.teamBuildItems.map((i) => i.id), []);
+    eq(best.teamBuildItems.map((i) => i.id), ["quiet"]);
     eq(Object.keys(best.byEffortId), []);
+    eq(Object.keys(best.byRepo), ["org/ranked", "org/both", "org/four", "org/five", "org/newbie"]);
 
     const on = Model.buildLabModel(needCommunity, needApi, null, { rtMode: "on" }, NOW);
-    assert.equal(on.waitingSub, subBase);
+    assert.equal(on.needsSub, needsSub);
     assert.equal(on.emptyRankedText, "No build has 25 testers and a fully measured score in this mode yet, so none is ranked.");
     assert.equal(on.emptyBarText, best.emptyRankedText);
-    eq(on.rankedItems.map((i) => i.id + ":" + i.testers + ":" + i.pointsText), ["both:30:+17 points"]);
-    eq(on.waitingItems.map((i) => i.id + ":" + i.testers), ["ranked:10", "four:4", "newbie:0", "five:0", "quiet:0"]);
-    const rankedOn = on.waitingItems[0];
-    assert.equal(rankedOn.rt, "on");
-    assert.equal(rankedOn.waiting, true);
-    assert.equal(rankedOn.points, 20);
-    assert.equal(rankedOn.pointsTip, waitTip);
-    assert.equal(rankedOn.statusLine, "Not ranked with RT on yet: 10 of 25 testers with RT on, and it lacks frame rate, graphical fidelity and memory use (15 to go).");
-    eq(rankedOn.meters.map((m) => [m.mode, m.countText, m.isNext, m.toGoText]), [["on", "10/25", false, ""]]);
-    assert.equal(rankedOn.meters[0].tip, "RT on: 10 of 25 testers, and its score still lacks Frame rate, Graphical fidelity, Memory use. At least 15 more reports and the build goes on the bar.");
-    eq(rankedOn.modes.map((m) => m.needsTesters), [true, false]);
-    const newbieOn = find(on, "newbie");
-    assert.equal(newbieOn.rt, "on");
-    assert.equal(newbieOn.rtLabel, "RT on");
+    eq(on.rankedItems.map((i) => i.id + ":" + i.testers + ":" + i.pointsText), ["both:30:+19 points"]);
+    eq(on.needsItems, best.needsItems);
+    eq(on.nominatedItems, best.nominatedItems);
+    assert.equal(find(on, "ranked"), null);
+    eq(on.bestRankedItems.map((i) => i.id), ["ranked", "both"]);
     assert.equal(on.headline.leader.id, "ranked");
 
     const dash = Model.buildDashboardModel(null, needCommunity, needApi, { labRtMode: "on" }, NOW);
     assert.equal(dash.barLeader.id, "ranked");
-    assert.ok(dash.lab.waitingItems.some((i) => i.id === "newbie" && i.apiOnly && i.points === 20));
+    assert.ok(dash.lab.needsItems.some((i) => i.id === "newbie" && i.apiOnly && i.points === 20));
 
     const noApiNeed = Model.buildLabModel(needCommunity, null, null, {}, NOW);
-    eq(noApiNeed.waitingItems.map((i) => i.id), ["four", "five"]);
+    eq(noApiNeed.needsItems.map((i) => i.id), ["four", "five"]);
     const invalid = Model.buildLabModel(null, needApi, null, {}, NOW);
     assert.equal(invalid.valid, false);
-    assert.equal(invalid.waitingItems.length, 0);
-    assert.equal(invalid.waitingTitle, "Needs more reports to go on the bar");
+    assert.equal(invalid.needsItems.length, 0);
+    assert.equal(invalid.needsTitle, "Needs testers");
+    eq(invalid.nominatedItems.map((i) => i.id), ["pending"]);
 
     const offPlain = Model.buildLabModel(needCommunity, needApi, null, { rtMode: "off" }, NOW);
     eq(offPlain.rankedItems.map((i) => i.id + ":" + i.testers), ["ranked:50", "both:26"]);
-    eq(offPlain.waitingItems.map((i) => i.id + ":" + i.testers), ["five:5", "newbie:0", "four:0", "quiet:0"]);
+    eq(offPlain.needsItems, best.needsItems);
 
     const offCommunity = Object.assign({}, needCommunity, {
         builds: Object.assign({}, needCommunity.builds, {
@@ -1037,25 +1076,18 @@ const labTracker = {
     const bothBest = find(bestOn, "both");
     assert.equal(bothBest.qualified, true);
     assert.equal(bothBest.rt, "on");
-    assert.equal(bothBest.pointsText, "+17 points");
-    assert.equal(bothBest.pointsTip, cardTip("on") + " With RT off it's 20: fewer people have tested that.");
+    assert.equal(bothBest.pointsText, "+20 points");
+    assert.equal(bothBest.pointsMode, "off");
+    assert.equal(bothBest.pointsTip, nowTip(20, 17));
+    assert.equal(bothBest.toGoChipText, "RT off: 5 to go");
     eq(bothBest.modes.map((m) => [m.mode, m.testers, m.needsTesters, m.pointsText]), [["on", 30, false, "+17 points"], ["off", 20, true, "+20 points"]]);
 
     const off = Model.buildLabModel(offCommunity, needApi, null, { rtMode: "off" }, NOW);
     assert.equal(off.rtMode, "off");
-    eq(off.rankedItems.map((i) => i.id + ":" + i.testers + ":" + i.pointsText), ["ranked:50:+10 points"]);
-    eq(off.waitingItems.map((i) => i.id + ":" + i.testers), ["both:20", "five:5", "newbie:0", "four:0", "quiet:0"]);
-    const bothOff = off.waitingItems[0];
-    assert.equal(bothOff.qualified, false);
-    assert.equal(bothOff.rt, "off");
-    assert.equal(bothOff.rtLabel, "RT off");
-    assert.equal(bothOff.hasScore, false);
-    assert.equal(bothOff.points, 20);
-    assert.equal(bothOff.pointsTip, waitTip);
-    assert.equal(bothOff.statusLine, "Not ranked with RT off yet: 20 of 25 testers with RT off, and it lacks frame rate, graphical fidelity and memory use (5 to go).");
-    eq(bothOff.modes.map((m) => m.needsTesters), [false, true]);
-    assert.ok(off.waitingItems.every((i) => i.rt === "off" && i.points === 20));
-    assert.equal(find(off, "newbie").rtLabel, "RT off");
+    eq(off.rankedItems.map((i) => i.id + ":" + i.testers + ":" + i.pointsText), ["ranked:50:+20 points"]);
+    eq(off.needsItems.map((i) => i.id), ["four", "five", "newbie", "quiet"]);
+    assert.equal(find(off, "both"), null);
+    assert.ok(off.bestRankedItems.some((i) => i.id === "both" && i.rt === "on"));
     assert.equal(off.headline.leader.id, "ranked");
 
     const sortCommunity = {
@@ -1066,20 +1098,20 @@ const labTracker = {
             })
         })
     };
-    const waitingOrder = (lab) => lab.waitingItems.map((i) => i.id + ":" + i.testers + ":" + i.rt);
+    const needsOrder = (lab) => lab.needsItems.map((i) => i.id + ":" + i.testers + ":" + i.rt);
     const rankOrder = (lab) => lab.rankedItems.map((i) => i.id + "#" + i.rank);
     for (const rt of ["", "on", "off"]) {
         const byScore = Model.buildLabModel(sortCommunity, needApi, null, { rtMode: rt, sort: "score" }, NOW);
         for (const so of ["testers", "fps"]) {
             const sorted = Model.buildLabModel(sortCommunity, needApi, null, { rtMode: rt, sort: so }, NOW);
             assert.equal(sorted.sort, so);
-            eq(waitingOrder(sorted), waitingOrder(byScore));
+            eq(needsOrder(sorted), needsOrder(byScore));
             eq(sorted.rankedItems.map((i) => i.id).sort(), byScore.rankedItems.map((i) => i.id).sort());
         }
     }
     const byScoreBest = Model.buildLabModel(sortCommunity, needApi, null, { sort: "score" }, NOW);
     eq(rankOrder(byScoreBest), ["ranked#1", "both#2"]);
-    eq(byScoreBest.waitingItems.map((i) => i.id), ["four", "five", "newbie", "quiet"]);
+    eq(byScoreBest.needsItems.map((i) => i.id), ["four", "five", "newbie", "quiet"]);
     eq(rankOrder(Model.buildLabModel(sortCommunity, needApi, null, { sort: "testers" }, NOW)), ["both#2", "ranked#1"]);
     eq(rankOrder(Model.buildLabModel(sortCommunity, needApi, null, { sort: "fps" }, NOW)), ["both#2", "ranked#1"]);
 
@@ -1219,7 +1251,7 @@ const labTracker = {
     assert.equal(Model.buildDashboardModel(labTracker, null, null, {}, NOW).activity.pinned, null);
 }
 
-// 20. PortWatch's 2026-12-01 Lab rules: modeCounts, testerPoints, waiting order, known-issue notice, nuked builds, runs-on labels, endorse_points, watchlist
+// 20. PortWatch's Lab rules: modeCounts, testerPoints, Needs promise order, known-issue notice, nuked builds, runs-on labels, endorse_points, watchlist
 {
     const playable = { loads: 1, boots: 1, menu: 1, world: 1, playable: 1 };
     const measured = { perf: 0, render: 0, memory: 0 };
@@ -1281,6 +1313,14 @@ const labTracker = {
         builds: [
             { id: "late", name: "Late", repo: "Org/late", status: "testing", testers: 2 },
             { id: "gone", name: "Gone", repo: "Org/gone", status: "testing", testers: 9 },
+            { id: "partial", name: "Partial", repo: null, status: "testing", testers: 70, created_at: 1 },
+            { id: "alpha", name: "alpha", repo: "Org/alpha", status: "testing", testers: 10, created_at: 2 },
+            { id: "aardvark", name: "aardvark", repo: "Org/aardvark", status: "testing", testers: 10, created_at: 3 },
+            { id: "bravo", name: "bravo", repo: "Org/bravo", status: "testing", testers: 12, created_at: 4 },
+            { id: "echo", name: "echo", repo: "Org/echo", status: "testing", testers: 24, created_at: 5 },
+            { id: "hotel", name: "hotel", repo: "Org/hotel", status: "testing", testers: 3, created_at: 6 },
+            { id: "second", name: "Second", repo: "Org/second", status: "testing", testers: 60 },
+            { id: "teamx", name: "TeamX", repo: null, status: "testing", testers: 40 },
             { id: "n-a", name: "NomA", repo: "Org/a", status: "nominated", endorsements: 2, endorse_points: 4, created_at: 10 },
             { id: "n-b", name: "NomB", repo: "Org/b", status: "nominated", endorsements: 3, created_at: 20 },
             { id: "n-c", name: "NomC", repo: "Org/c", status: "nominated", endorsements: 1, endorse_points: null, created_at: 30 },
@@ -1291,13 +1331,13 @@ const labTracker = {
 
     const base = Model.buildLabModel(community, api, null, {}, NOW);
     eq(base.rankedItems.map((i) => i.id), ["top", "teamx", "second"]);
-    eq(base.waitingItems.map((i) => i.id + ":" + i.points), ["hotel:20", "echo:20", "bravo:20", "aardvark:20", "alpha:20", "gone:20", "late:20", "partial:13"]);
-    eq(base.waitingItems.filter((i) => i.apiOnly).map((i) => i.id + ":" + i.liveTesters), ["gone:9", "late:2"]);
-    const apiFirst = base.waitingItems.findIndex((i) => i.id === "gone");
-    assert.ok(apiFirst >= 0 && apiFirst < base.waitingItems.findIndex((i) => i.id === "partial"));
-    const apiAbove = Model.buildLabModel({ builds: { partial: partial } }, { builds: [{ id: "fresh-api", name: "Zulu", repo: "Org/zulu", status: "testing", testers: 0 }] }, null, {}, NOW);
-    eq(apiAbove.waitingItems.map((i) => i.id + ":" + i.points + ":" + (i.apiOnly ? "api" : "community")), ["fresh-api:20:api", "partial:13:community"]);
-    eq(Model.buildLabModel({ builds: { partial: partial } }, { builds: [{ id: "fresh-api", name: "Zulu", status: "testing" }] }, null, { rtMode: "on" }, NOW).waitingItems.map((i) => i.id + ":" + i.points), ["fresh-api:20", "partial:10"]);
+    eq(base.needsItems.map((i) => i.id + ":" + i.points), ["hotel:20", "partial:13", "echo:20", "bravo:20", "aardvark:20", "alpha:20", "gone:20", "late:20"]);
+    eq(base.needsItems.filter((i) => i.apiOnly).map((i) => i.id + ":" + i.liveTesters), ["gone:9", "late:2"]);
+    const onlyApi = { builds: [{ id: "fresh-api", name: "Zulu", repo: "Org/zulu", status: "testing", testers: 0 }, { id: "partial", name: "Partial", status: "testing", testers: 70 }] };
+    const apiJoined = Model.buildLabModel({ builds: { partial: partial } }, onlyApi, null, {}, NOW);
+    eq(apiJoined.needsItems.map((i) => i.id + ":" + i.points + ":" + (i.apiOnly ? "api" : "community")), ["partial:13:community", "fresh-api:20:api"]);
+    eq(Model.buildLabModel({ builds: { partial: partial } }, onlyApi, null, { rtMode: "on" }, NOW).needsItems.map((i) => i.id + ":" + i.points), ["partial:13", "fresh-api:20"]);
+    eq(Model.buildLabModel({ builds: { partial: partial } }, { builds: [{ id: "fresh-api", name: "Zulu", status: "testing" }] }, null, {}, NOW).needsItems.map((i) => i.id), ["fresh-api"]);
     eq(base.nominatedItems.map((i) => i.id + ":" + i.endorsePoints), ["top:9", "n-a:4", "n-b:3", "n-c:1", "n-d:0"]);
     const nomA = base.nominatedItems[1];
     assert.equal(nomA.endorsementsText, "4 / 5 endorsement points");
@@ -1306,18 +1346,20 @@ const labTracker = {
     assert.equal(base.nominatedItems[2].endorsementsText, "3 / 5 endorsement points");
     assert.equal(base.nominatedItems[3].endorsePoints, 1);
 
-    const part = base.waitingItems.find((i) => i.id === "partial");
+    const part = base.needsItems.find((i) => i.id === "partial");
     assert.equal(part.qualified, false);
     assert.equal(part.hasScore, false);
-    assert.equal(part.testers, 49);
+    assert.equal(part.testers, 70);
+    assert.equal(part.scoreSoFarText, "42.3%");
     assert.equal(part.toGo, 1);
     assert.equal(part.points, 13);
     assert.equal(part.pointsMode, "off");
-    assert.equal(part.pointsTip, "What a report with RT off earns now. Builds with fewer testers pay more: 20 under 25 testers, 5 at 100, never under 2. A 4K screenshot adds 10.");
+    assert.equal(part.pointsTip, "A report now earns 13 points with RT off and 10 with RT on, plus 10 with a 4K screenshot. Builds with fewer testers pay more: 20 points under 25 testers in the RT mode you test, 5 at 100, never under 2.");
+    assert.equal(part.toGoChipText, "RT on: 1 to go");
     eq(part.meters.map((m) => [m.mode, m.enough, m.isNext, m.toGoText, m.missing.map((p) => p.label + " " + p.needText).join(", ")]),
         [["on", true, true, "1 to go", "Memory 1"], ["off", true, false, "", "Frame rate 1, Memory 2"]]);
     assert.equal(part.meters[0].tip, "RT on: 49 testers, enough (it needs 25). What's left is part of its score.");
-    assert.equal(part.meters[0].toGoTip, "At least 1 more report and this mode goes on the bar.");
+    assert.equal(part.meters[0].toGoTip, "At least 1 more report with RT on and the build goes on the bar.");
     assert.equal(part.statusLine, "Not on the bar yet: RT on lacks memory use (1 more report).");
     assert.equal(part.statusShort, "49 testers · RT on lacks memory use");
     eq(part.modes.map((m) => [m.mode, m.counts, m.toGoText, m.missingText, m.pointsText]),
@@ -1328,10 +1370,13 @@ const labTracker = {
 
     const top = base.rankedItems[0];
     assert.equal(top.rt, "off");
-    assert.equal(top.points, 4);
-    assert.equal(top.pointsTip, "What a report with RT off earns now. Builds with fewer testers pay more: 20 under 25 testers, 5 at 100, never under 2. A 4K screenshot adds 10. With RT on it's 6: fewer people have tested that.");
-    assert.equal(base.rankedItems[2].points, 8);
-    assert.ok(base.rankedItems[2].pointsTip.endsWith("With RT on it's 20: fewer people have tested that."));
+    assert.equal(top.points, 6);
+    assert.equal(top.pointsMode, "on");
+    assert.ok(top.pointsTip.startsWith("A report now earns 4 points with RT off and 6 with RT on,"));
+    assert.equal(base.rankedItems[2].points, 20);
+    assert.ok(base.rankedItems[2].pointsTip.startsWith("A report now earns 8 points with RT off and 20 with RT on,"));
+    assert.equal(base.rankedItems[2].toGoChipText, "");
+    assert.ok(base.teamBuildItems.some((i) => i.id === "teamx" && i.qualified));
 
     const notice = {
         builds: {
@@ -1350,10 +1395,11 @@ const labTracker = {
         }
     };
     const nb = Model.buildLabModel(notice, null, null, {}, NOW);
-    const wn = nb.waitingItems.find((i) => i.id === "whiplash-nvidia");
+    const wn = nb.needsItems.find((i) => i.id === "whiplash-nvidia");
     assert.equal(wn.points, 17);
     assert.equal(wn.pointsMode, "on");
-    assert.equal(wn.pointsTip, "What a report with RT on earns now. Builds with fewer testers pay more: 20 under 25 testers, 5 at 100, never under 2. A 4K screenshot adds 10.");
+    assert.equal(wn.pointsTip, "A report now earns 20 points with RT off and 17 with RT on, plus 10 with a 4K screenshot. Builds with fewer testers pay more: 20 points under 25 testers in the RT mode you test, 5 at 100, never under 2.");
+    assert.equal(wn.toGoChipText, "RT on: 3 to go");
     eq(wn.meters.map((m) => [m.mode, m.isNext, m.noticed, m.toGo, m.toGoText]), [["on", true, false, 3, "3 to go"], ["off", false, true, 1, ""]]);
     assert.equal(wn.toGo, 1);
     assert.equal(wn.statusLine, "Not on the bar yet: RT on lacks memory use (3 more reports).");
@@ -1363,9 +1409,9 @@ const labTracker = {
     assert.equal(wn.modes[1].toGo, 1);
     assert.equal(wn.modes[1].pointsTip, "");
     assert.ok(!wn.modes[0].pointsTip.includes("With RT off"));
-    const wnOff = Model.buildLabModel(notice, null, null, { rtMode: "off" }, NOW).waitingItems.find((i) => i.id === "whiplash-nvidia");
-    assert.equal(wnOff.points, 20);
-    assert.equal(wnOff.pointsMode, "off");
+    const wnOff = Model.buildLabModel(notice, null, null, { rtMode: "off" }, NOW).needsItems.find((i) => i.id === "whiplash-nvidia");
+    assert.equal(wnOff.points, 17);
+    assert.equal(wnOff.pointsMode, "on");
     assert.equal(nb.rankedItems.find((i) => i.id === "whiplash-ok").noticeText, "");
 
     const counted = JSON.parse(JSON.stringify(notice));
@@ -1375,10 +1421,12 @@ const labTracker = {
     counted.builds["whiplash-nvidia"].modes.on.testers = 81;
     const cRanked = Model.buildLabModel(counted, null, null, { rtMode: "on" }, NOW).rankedItems.find((i) => i.id === "whiplash-nvidia");
     assert.equal(cRanked.points, 6);
-    assert.equal(cRanked.pointsTip, "What a report with RT on earns now. Builds with fewer testers pay more: 20 under 25 testers, 5 at 100, never under 2. A 4K screenshot adds 10.");
+    assert.equal(cRanked.pointsMode, "on");
+    assert.ok(cRanked.pointsTip.startsWith("A report now earns 8 points with RT off and 6 with RT on,"));
     assert.equal(cRanked.notice, true);
     const okOn = Model.buildLabModel(counted, null, null, { rtMode: "on" }, NOW).rankedItems.find((i) => i.id === "whiplash-ok");
-    assert.ok(okOn.pointsTip.endsWith("With RT off it's 8: fewer people have tested that."));
+    assert.equal(okOn.points, 8);
+    assert.equal(okOn.pointsMode, "off");
 
     const tracker = {
         efforts: [
@@ -1399,112 +1447,15 @@ const labTracker = {
     };
     const nuked = Model.buildLabModel(community, api, tracker, {}, NOW);
     eq(nuked.rankedItems.map((i) => i.id), ["second"]);
-    assert.ok(!nuked.waitingItems.some((i) => ["hotel", "gone", "top", "teamx"].indexOf(i.id) !== -1));
-    eq(nuked.waitingItems.map((i) => i.id), ["echo", "bravo", "aardvark", "alpha", "late", "partial"]);
+    eq(nuked.needsItems.map((i) => i.id), base.needsItems.map((i) => i.id));
+    assert.ok(nuked.needsItems.some((i) => i.id === "hotel") && nuked.needsItems.some((i) => i.id === "gone"));
     eq(Object.keys(nuked.byEffortId), ["second-effort"]);
     eq(nuked.teamBuildItems.map((i) => i.id), ["partial"]);
-    eq(nuked.nominatedItems.map((i) => i.id), ["n-a", "n-b", "n-c", "n-d"]);
+    eq(nuked.nominatedItems.map((i) => i.id), ["top", "n-a", "n-b", "n-c", "n-d"]);
     assert.equal(nuked.headline.leader.id, "second");
     assert.equal(nuked.headline.rankedCount, 1);
-    eq(nuked.nukedItems.map((n) => n.name), ["VIctory-Top", "Gone", "VIctory", "TeamX", "Hotel"]);
-    const n0 = nuked.nukedItems[0];
-    assert.equal(n0.labId, "top");
-    assert.equal(n0.repo, "trustno1-coder/VIctory-Top");
-    assert.equal(n0.dateText, "1 Dec");
-    assert.equal(n0.cause, "dmca");
-    assert.equal(n0.causeLabel, "DMCA");
-    assert.equal(n0.causeTip, "Disabled on 1 Dec by a Take-Two DMCA notice.");
-    assert.equal(n0.url, "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-2.md");
-    assert.equal(n0.hasScore, true);
-    assert.equal(n0.lastText, "60.6% last score · RT off");
-    assert.equal(n0.lastTip, "Its last Lab score before the takedown, with ray tracing off, from 782 testers.");
-    assert.equal(n0.testersText, "782 testers");
-    assert.equal(n0.testersTip, "People who had tested it in PortWatch Lab.");
-    const n1 = nuked.nukedItems[1];
-    assert.equal(n1.repo, "");
-    assert.equal(n1.url, "");
-    assert.equal(n1.cause, "tos");
-    assert.equal(n1.causeLabel, "GitHub ToS");
-    assert.equal(n1.causeTip, "Removed by GitHub on 27 Nov for a Terms of Service violation.");
-    assert.equal(n1.hasScore, false);
-    assert.equal(n1.lastText, "");
-    assert.equal(n1.testersText, "18 testers");
-    const n2 = nuked.nukedItems[2];
-    assert.equal(n2.labId, "");
-    assert.equal(n2.cause, "dmca");
-    assert.equal(n2.url, "");
-    assert.equal(n2.testersText, "");
-    assert.equal(n2.hasScore, false);
-    const n3 = nuked.nukedItems[3];
-    assert.equal(n3.url, "");
-    assert.equal(n3.dateText, "");
-    assert.equal(n3.causeTip, "Disabled by a Take-Two DMCA notice.");
-    assert.equal(n3.hasScore, false);
-    const n4 = nuked.nukedItems[4];
-    assert.equal(n4.dateText, "9 Jan");
-    assert.equal(n4.cause, "dmca");
-    assert.equal(n4.url, "");
-    assert.ok(nuked.nukedItems.every((n) => n.url === "" || /^https:\/\//.test(n.url)));
-    const linkOf = (url) => Model.buildLabModel(null, null, { nukedBuilds: [{ lab: "x", name: "X", url: url }] }, {}, NOW).nukedItems[0].url;
-    for (const ok of [
-        "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-3.md",
-        "https://portwatch-vi.xyz/news/2026-11-27-belobug-dmca",
-        "https://www.portwatch-vi.xyz/news/2026-11-27-belobug-dmca.html"
-    ])
-        assert.equal(linkOf(ok), ok);
-    for (const bad of [
-        "https://github.com/someone/some-repo",
-        "https://github.com/github/dmca-mirror/x",
-        "https://github.com/github/dmca",
-        "https://github.com/github/dmca/../x",
-        "https://github.com/github/dmca/%2e%2e/x",
-        "https://github.com/github/dmca/%2E%2E/x",
-        "https://github.com/github/dmca/blob/%2e%2E/x",
-        "https://github.com/github/dmca/./x",
-        "https://github.com/github/dmca/blob\\..\\x",
-        "https://portwatch-vi.xyz/news/../x",
-        "https://portwatch-vi.xyz/news/%2E%2e/x",
-        "https://user@github.com/github/dmca/x",
-        "https://github.com@chat.example/github/dmca/x",
-        "https://portwatch-vi.xyz@chat.example/news/x",
-        "https://portwatch-vi.xyz:8443/news/x",
-        "https://portwatch-vi.xyz.chat.example/news/x",
-        "https://evilportwatch-vi.xyz/news/x",
-        "https://chat.example/abc",
-        "http://portwatch-vi.xyz/news/x",
-        "https://portwatch-vi.xyz/news/a b",
-        null
-    ])
-        assert.equal(linkOf(bad), "", "no link for " + bad);
-    eq(Model.buildLabModel(null, null, { nukedBuilds: [
-        { name: "Untracked", repo: "Org/untracked", url: "https://github.com/github/dmca/blob/master/x.md" },
-        { lab: "", effort: null, name: "Empty ids", repo: "Org/empty" },
-        { effort: "tracked", name: "Tracked", repo: "Org/tracked" },
-        { lab: "lab-only", name: "Lab only", repo: "not a repo" }
-    ] }, {}, NOW).nukedItems.map((n) => n.name + ":" + n.repo + ":" + (n.url ? "link" : "")), [
-        "Untracked::link", "Empty ids::", "Tracked:Org/tracked:", "Lab only::"
-    ]);
-
-    const liveNuked = [
-        { lab: "victory-nvidia", effort: "victory-nvidia", name: "VIctory-NVIDIA", repo: "trustno1-coder/VIctory-NVIDIA", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-2.md", last: { score: 60.6, rt: "off", testers: 782 } },
-        { lab: "razda4a-xen", effort: null, name: "RAZDA4A-XEN", repo: "crossducking/RAZDA4A-XEN", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-6.md", last: { score: 47.7, rt: "off", testers: 32 } },
-        { lab: "dexnom", effort: "dexnom", name: "DexNom", repo: "DexNom/VIctory", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-6.md", last: { score: 45.2, rt: "off", testers: 84 } },
-        { lab: "victory-nvidia-hwrt", effort: null, name: "VIctory-NVIDIA-HWRT", repo: "Leslie-d-a/VIctory-NVIDIA-HWRT", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-2.md", last: { testers: 32 } },
-        { lab: "victory-8gb", effort: null, name: "VIctory-8GB", repo: "warpGTAIV/VIctory-8GB", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-2.md", last: { testers: 18 } },
-        { lab: "victorynvidialinux", effort: null, name: "VIctoryNVIDIALINUX", repo: "kc01-8/VIctoryNVIDIALINUX", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-6.md", last: { testers: 2 } },
-        { lab: null, effort: "marvis", name: "VIctory", repo: "Marvisak/VIctory", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-6.md" },
-        { lab: null, effort: "victory-gta6", name: "hyphennn", repo: "fxceless/victory-fork", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-8.md" },
-        { lab: null, effort: "anyxboxx", name: "AnyXboxX", repo: "LooperSalty/AnyXboxX", at: "2026-12-01", cause: "dmca", url: "https://github.com/github/dmca/blob/master/2026/12/2026-12-01-take-two-3.md" },
-        { lab: null, effort: "belobug", name: "Belobug", repo: "Belobug/VIctory-Belobug-AMD", at: "2026-11-27", cause: "tos", url: "https://portwatch-vi.xyz/news/2026-11-27-belobug-dmca" },
-        { lab: null, effort: "avatarmanz", name: "AvatarManz", repo: "avatarmanz/VIctory-7900XTX", at: "2026-11-27", cause: "tos", url: null }
-    ];
-    const liveItems = Model.buildLabModel(null, null, { nukedBuilds: liveNuked }, {}, NOW).nukedItems;
-    assert.equal(liveItems.length, 11);
-    eq(liveItems.map((n) => n.repo), liveNuked.map((n) => n.repo));
-    eq(liveItems.map((n) => n.url), liveNuked.map((n) => n.url || ""));
-    assert.equal(liveItems.filter((n) => n.url.length > 0).length, 10);
-    eq(liveItems.map((n) => n.causeLabel + " " + n.dateText), ["DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "DMCA 1 Dec", "GitHub ToS 27 Nov", "GitHub ToS 27 Nov"]);
-    eq(liveItems.filter((n) => n.hasScore).map((n) => n.lastText), ["60.6% last score · RT off", "47.7% last score · RT off", "45.2% last score · RT off"]);
+    assert.ok(!("nukedItems" in nuked) && !("nukedTitle" in nuked) && !("nukedSub" in nuked));
+    eq(Object.keys(Model.labNukedLabIds(tracker)).sort(), ["gone", "hotel", "teamx", "top"]);
 
     const dash = Model.buildDashboardModel(tracker, community, api, {}, NOW);
     assert.equal(dash.barLeader.id, "second");
@@ -1513,8 +1464,8 @@ const labTracker = {
     assert.ok(dash.tracker.allTrackedItems.length === 2);
     const noCommunity = Model.buildLabModel(null, api, tracker, {}, NOW);
     assert.equal(noCommunity.valid, false);
-    assert.equal(noCommunity.nukedItems.length, 5);
-    eq(Model.buildLabModel(community, api, { nukedBuilds: "nope" }, {}, NOW).nukedItems, []);
+    assert.ok(!("nukedItems" in noCommunity));
+    eq(Model.buildLabModel(community, api, { nukedBuilds: "nope" }, {}, NOW).rankedItems.map((i) => i.id), ["top", "teamx", "second"]);
     eq(Model.buildLabModel(community, api, { nukedBuilds: [{ lab: "__proto__", name: "Proto" }] }, {}, NOW).rankedItems.map((i) => i.id), ["top", "teamx", "second"]);
 
     const vendors = {
@@ -1546,6 +1497,8 @@ const labTracker = {
     eq(xmem.map((c) => [c.name, c.only, c.works, c.detailLabel]), [["Linux", true, true, "Linux only"], ["AMD", false, true, "AMD · 10 fps"], ["NVIDIA", false, false, "NVIDIA · 2 fps"]]);
     assert.equal(xmem[0].tip, "Runs on Linux only.");
     eq(Model.labRunsOn({}, "vktory").map((c) => c.name + (c.only ? "!" : "")), ["Linux!"]);
+    eq(Model.labRunsOn({}, "slaktarnvi").map((c) => c.name + (c.only ? "!" : "")), ["Linux!"]);
+    eq(Model.labRunsOn(vendors, "larp-amd").map((c) => c.name + (c.claimed ? "~" : "") + (c.works ? "" : "✗")), ["Windows", "Linux✗", "AMD", "NVIDIA✗", "Intel~"]);
     const assumed = Model.labRunsOn({ rt: "off", byVendor: { NVIDIA: { reports: 5, fps: 8 }, AMD: { reports: 4, fps: 20 } }, byOs: { Windows: { reports: 4, fps: 8 } } }, "plain");
     eq(assumed.map((c) => [c.name, c.assumed, c.works, c.detailLabel]), [["Windows", true, true, "Windows · assumed"], ["NVIDIA", false, true, "NVIDIA · 8 fps"]]);
     assert.equal(assumed[0].tip, "Counted as a Windows build: fewer than 5 reports from Windows yet to measure it. Not enough reports from Linux yet.");
@@ -1553,7 +1506,7 @@ const labTracker = {
     const poorWindows = Model.labRunsOn({ rt: "off", byOs: { Windows: { reports: 6, fps: 2 }, Linux: { reports: 9, fps: 10 } } }, "linuxy");
     eq(poorWindows.map((c) => c.name + (c.works ? "" : "✗") + (c.assumed ? "?" : "")), ["Linux", "Windows✗"]);
     eq(Model.labRunsOn({ rt: "off", byOs: { Windows: { reports: 6, fps: "10" } }, byVendor: { Voodoo: { reports: 9, fps: 3 } } }, "str").map((c) => c.name + (c.assumed ? "?" : "")), ["Windows?"]);
-    assert.ok(!base.rankedItems.concat(base.waitingItems).some((i) => i.runsOn.some((c) => c.name === "Mac")));
+    assert.ok(!base.rankedItems.concat(base.needsItems).some((i) => i.runsOn.some((c) => c.name === "Mac")));
     eq(base.rankedItems[0].runsOn.map((c) => c.name + (c.assumed ? "?" : "")), ["Windows?"]);
 
     const tm = Model.buildModel(tracker, false, NOW, {});
